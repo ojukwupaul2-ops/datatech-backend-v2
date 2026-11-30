@@ -186,7 +186,7 @@ app.post('/api/buy-cheapdatasales', async (req,res)=>{
     const user_reference = 'DT'+Date.now()+Math.floor(Math.random()*1000);
     // CORRECT CheapDataSales Buy Data payload from API Docs > Endpoints > Buy Data
     // { product_code, phone_number, action:'vend', user_reference, async:true }
-    const payload = {product_code: String(product_code||plan||''), phone_number: String(phone_number||phone||''), action:'vend', user_reference, async:true};
+    const payload = {product_code: String(product_code||plan||''), phone_number: String(phone_number||phone||''), action:'vend', user_reference, async:false};
     const headers = {'Content-Type':'application/json','Authorization':'Bearer '+key,'api-key':key,'X-API-Key':key,'Api-Key':key};
     let lastErr = '';
     // Endpoint is autobiz_vending_index.php (shown as PRODUCTION URL on docs page)
@@ -224,7 +224,7 @@ app.get('/api/cheap-balance', async (req,res)=>{
     // Try Check Balance actions from API Docs > Endpoints > Check Balance
     for(const action of ['balance','check_balance','check-balance','get_balance','wallet','check_wallet']){
       try{
-        const payload = {action, user_reference:'DTBAL'+Date.now(), async:true};
+        const payload = {action, user_reference:'DTBAL'+Date.now(), async:false};
         const r = await fetch(url, {method:'POST', headers, body: JSON.stringify(payload)});
         const txt = await r.text();
         if(txt.trim().toLowerCase().startsWith('<!doctype') || txt.trim().toLowerCase().startsWith('<html')) continue;
