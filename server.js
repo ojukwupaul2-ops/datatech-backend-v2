@@ -221,22 +221,24 @@ app.get('/api/cheap-balance', async (req,res)=>{
     if(!key) return res.json({ok:false, success:false, balance:0, reason:'CheapDataSales API Key empty. Go Admin > CheapDataSales Settings, paste Key, Save.'});
     const url = 'https://cheapdatasales.com/autobiz_vending_index.php';
     const headers = {'Content-Type':'application/json','Authorization':'Bearer '+key,'api-key':key,'X-API-Key':key,'Api-Key':key};
-    // Try Check Balance actions from API Docs > Endpoints > Check Balance
-    for(const action of ['balance','check_balance','check-balance','get_balance','wallet','check_wallet']){
-      try{
-        const payload = {action, user_reference:'DTBAL'+Date.now(), async:false};
-        const r = await fetch(url, {method:'POST', headers, body: JSON.stringify(payload)});
-        const txt = await r.text();
-        if(txt.trim().toLowerCase().startsWith('<!doctype') || txt.trim().toLowerCase().startsWith('<html')) continue;
-        let d = {}; try{ d = JSON.parse(txt); }catch(e){ continue; }
-        const bal = d.balance ?? d.data?.balance ?? d.data?.wallet_balance ?? d.data?.after_balance ?? d.wallet_balance ?? d.amount;
-        if(bal !== undefined && bal !== null && !isNaN(Number(bal))){
-          return res.json({ok:true, success:true, balance:Number(bal), data:d});
-        }
-        if(d.status===true && d.data) return res.json({ok:true, success:true, balance:Number(d.data.balance||d.data.wallet_balance||0), data:d});
-      }catch(e){ continue; }
+    // CORRECT Check Balance from API Docs > Endpoints > Check Balance: {action:'balance'} only, no user_reference, no async
+    // SUCCESS: {status:true, data:[{label:'Naira Wallet', balance:'132597.70 ₦'}, ...], text_status:'Balances Fetched'}
+    const r = await fetch(url, {method:'POST', headers, body: JSON.stringify({action:'balance'})});
+    const txt = await r.text();
+    if(txt.trim().toLowerCase().startsWith('<!doctype') || txt.trim().toLowerCase().startsWith('<html')) return res.json({ok:false, success:false, balance:0, reason:'CheapDataSales returned HTML, wrong endpoint'});
+    let d = {}; try{ d = JSON.parse(txt); }catch(e){ return res.json({ok:false, success:false, balance:0, reason:'Balance JSON parse fail: '+txt.slice(0,100)}); }
+    if(Array.isArray(d.data)){
+      const naira = d.data.find(x=>String(x.label||'').toLowerCase().includes('naira'));
+      const first = naira || d.data[0];
+      if(first){
+        const balStr = String(first.balance||'0').replace(/[^0-9.]/g,'');
+        const bal = Number(balStr||0);
+        return res.json({ok:true, success:true, balance:bal, data:d, label:first.label});
+      }
     }
-    return res.json({ok:false, success:false, balance:0, reason:'CheapDataSales Balance - could not read balance from autobiz endpoint. Check Dashboard > Check Balance in API Docs for correct action name, post me picture.'});
+    const bal = d.balance ?? d.data?.balance ?? d.data?.wallet_balance ?? 0;
+    if(!isNaN(Number(bal)) && Number(bal)!==0) return res.json({ok:true, success:true, balance:Number(bal), data:d});
+    return res.json({ok:false, success:false, balance:0, reason:'Balance not found in response: '+txt.slice(0,200)});
   }catch(e){ return res.json({ok:false, success:false, balance:0, reason:String(e.message).slice(0,200)}); }
 });
 // NEW: CheapDataSales Test that does NOT depend on balance endpoint - tries to list plans to validate Key
