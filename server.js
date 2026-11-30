@@ -180,67 +180,64 @@ app.post('/api/buy', async (req,res)=>{
 
 app.post('/api/buy-cheapdatasales', async (req,res)=>{
   try{
-    const {network, phone, plan, amount, type} = req.body||{};
+    const {network, phone, plan, amount, type, phone_number, product_code} = req.body||{};
     const key = (SETTINGS.cheapDataSalesKey || process.env.CHEAPDATASALES_API_KEY || '').trim();
     if(!key) return res.json({ok:false, success:false, reason:'CheapDataSales API Key empty. Go Admin > CheapDataSales Settings, paste Key from your Note, Save.'});
     const user_reference = 'DT'+Date.now()+Math.floor(Math.random()*1000);
-    const payload = {network, phone, plan, plan_id: plan, product_code: plan, amount, type: String(type||'data').toLowerCase(), user_reference, async: true, reference: user_reference, api_key: key};
-    const headers = {'Content-Type':'application/json','Authorization':'Bearer '+key,'api-key':key,'X-API-Key':key};
+    // CORRECT CheapDataSales Buy Data payload from API Docs > Endpoints > Buy Data
+    // { product_code, phone_number, action:'vend', user_reference, async:true }
+    const payload = {product_code: String(product_code||plan||''), phone_number: String(phone_number||phone||''), action:'vend', user_reference, async:true};
+    const headers = {'Content-Type':'application/json','Authorization':'Bearer '+key,'api-key':key,'X-API-Key':key,'Api-Key':key};
     let lastErr = '';
-    let gotHtml = false;
-    for(const url of ['https://cheapdatasales.com/api/data','https://cheapdatasales.com/api/v1/data','https://cheapdatasales.com/api/buy-data','https://cheapdatasales.com/api/v1/buy-data','https://cheapdatasales.com/api/v1/buy/data']){
+    // Endpoint is autobiz_vending_index.php (shown as PRODUCTION URL on docs page)
+    for(const url of ['https://cheapdatasales.com/autobiz_vending_index.php','https://cheapdatasales.com/api/autobiz_vending_index.php']){
       try{
         const r = await fetch(url, {method:'POST', headers, body: JSON.stringify(payload)});
         const txt = await r.text();
         if(txt.trim().toLowerCase().startsWith('<!doctype') || txt.trim().toLowerCase().startsWith('<html')){
-          gotHtml = true;
-          lastErr = 'API URL returned HTML homepage, not JSON - wrong endpoint';
+          lastErr = 'API returned HTML, wrong endpoint - tried '+url;
           continue;
         }
         let d = {}; try{ d = JSON.parse(txt); }catch(e){ d = {raw: txt.slice(0,200)}; }
-        if(d.status==='success'||d.success||d.ok||d.code==='000'||d.code===200) return res.json({ok:true, success:true, data:d, ref:user_reference});
-        lastErr = (d.message||d.reason||d.error||txt.slice(0,200)||('HTTP '+r.status));
-        if(!String(lastErr).toLowerCase().includes('404') && !String(lastErr).toLowerCase().includes('not found')) break;
+        // Success per docs: {status:true, data:{text_status:'COMPLETED', amount_charged, after_balance}}
+        const st = d.status;
+        const ts = d.data && d.data.text_status;
+        if(st===true || st==='success' || st==='true' || ts==='COMPLETED' || ts==='completed' || d.success){
+          return res.json({ok:true, success:true, data:d, ref:user_reference, charged: d.data?d.data.amount_charged:null, balance: d.data?d.data.after_balance:null});
+        }
+        lastErr = (d.server_message || d.message || d.reason || d.error || d.data && d.data.text_status || txt.slice(0,200) || ('HTTP '+r.status));
+        // If duplicate reference, retry once with new ref
+        if(String(lastErr).toLowerCase().includes('duplicate')){ payload.user_reference = 'DT'+Date.now()+Math.floor(Math.random()*10000); continue; }
+        break;
       }catch(e){ lastErr = e.message; }
     }
-    if(gotHtml && (!lastErr || lastErr.includes('HTML'))){
-      return res.json({ok:false, success:false, reason:'CheapDataSales API URL wrong - e return HTML homepage, no be JSON. Go cheapdatasales.com > Login > Dashboard > API / API Documentation, copy the correct Buy Data URL (e.g. /api/v1/...), post me picture of that page, I go fix am to correct URL. Your Key correct, your Wallet ₦562.63 correct, na only URL wrong.'});
-    }
-    return res.json({ok:false, success:false, reason:'CheapDataSales says: '+String(lastErr).slice(0,200)+' - If e say Invalid API Key, copy Key again from Dashboard > API, paste, Save, Test again. If e say Invalid Plan ID, check Plan ID.'});
-  }catch(e){ return res.json({ok:false, success:false, reason:String(e.message).slice(0,200)}); }
+    return res.json({ok:false, success:false, reason:'CheapDataSales says: '+String(lastErr).slice(0,300)});
+  }catch(e){ return res.json({ok:false, success:false, reason:String(e.message).slice(0,300)}); }
 });
 
 app.get('/api/cheap-balance', async (req,res)=>{
   try{
     const key = (SETTINGS.cheapDataSalesKey || process.env.CHEAPDATASALES_API_KEY || '').trim();
     if(!key) return res.json({ok:false, success:false, balance:0, reason:'CheapDataSales API Key empty. Go Admin > CheapDataSales Settings, paste Key, Save.'});
-    const tries = [];
-    // CheapDataSales API uses different styles - try ALL: Bearer, api-key header, X-API-Key, ?api_key=, POST with api_key in body
-    const urls = ['https://cheapdatasales.com/api/balance','https://cheapdatasales.com/api/v1/balance','https://cheapdatasales.com/api/wallet','https://cheapdatasales.com/api/v1/wallet','https://cheapdatasales.com/api/user','https://cheapdatasales.com/api/v1/user','https://cheapdatasales.com/api/me','https://cheapdatasales.com/api/data/plans','https://cheapdatasales.com/api/v1/data/plans','https://cheapdatasales.com/api/plans'];
-    for(const u of urls){
-      for(const hdr of [{'Authorization':'Bearer '+key},{'api-key':key},{'X-API-Key':key},{'Authorization':key}]){
-        try{
-          const r = await fetch(u, {headers:{...hdr,'Content-Type':'application/json'}});
-          const txt = await r.text();
-          let d = {}; try{ d = JSON.parse(txt); }catch(e){ d = {raw: txt.slice(0,300)}; }
-          tries.push(u+' -> HTTP '+r.status+' : '+String(txt).slice(0,120));
-          const bal = d.balance ?? d.wallet ?? d.main_wallet ?? d.mainWallet ?? d.main_wallet_balance ?? d.walletBalance ?? d.wallet_balance ?? d.main_balance ?? d.data?.balance ?? d.data?.wallet ?? d.data?.main_wallet ?? d.data?.mainWallet ?? d.user?.balance ?? d.user?.wallet_balance ?? d.user?.main_wallet ?? d.amount ?? d.data?.amount ?? null;
-          if(bal !== null && bal !== undefined) return res.json({ok:true, success:true, balance:Number(bal), raw:d});
-          // If server answered 200 and did NOT say Invalid Key / Unauthorized, Key is accepted - balance field just different
-          if(r.status===200 && !String(txt).toLowerCase().includes('invalid') && !String(txt).toLowerCase().includes('unauthor') && !String(txt).toLowerCase().includes('api key')){
-            return res.json({ok:true, success:true, balance:0, raw:d, note:'Key accepted by CheapDataSales (HTTP 200) - balance field not in this endpoint, but Key works. You fit buy.'});
-          }
-        }catch(e){ tries.push(u+' -> error '+e.message); continue; }
-      }
-      // Try ?api_key= query
+    const url = 'https://cheapdatasales.com/autobiz_vending_index.php';
+    const headers = {'Content-Type':'application/json','Authorization':'Bearer '+key,'api-key':key,'X-API-Key':key,'Api-Key':key};
+    // Try Check Balance actions from API Docs > Endpoints > Check Balance
+    for(const action of ['balance','check_balance','check-balance','get_balance','wallet','check_wallet']){
       try{
-        const r2 = await fetch(u+'?api_key='+encodeURIComponent(key), {headers:{'Content-Type':'application/json'}});
-        const txt2 = await r2.text();
-        if(r2.status===200 && !txt2.toLowerCase().includes('invalid')) return res.json({ok:true, success:true, balance:0, raw:{txt:txt2.slice(0,300)}, note:'Key accepted via ?api_key= - you fit buy.'});
-      }catch(e){}
+        const payload = {action, user_reference:'DTBAL'+Date.now(), async:true};
+        const r = await fetch(url, {method:'POST', headers, body: JSON.stringify(payload)});
+        const txt = await r.text();
+        if(txt.trim().toLowerCase().startsWith('<!doctype') || txt.trim().toLowerCase().startsWith('<html')) continue;
+        let d = {}; try{ d = JSON.parse(txt); }catch(e){ continue; }
+        const bal = d.balance ?? d.data?.balance ?? d.data?.wallet_balance ?? d.data?.after_balance ?? d.wallet_balance ?? d.amount;
+        if(bal !== undefined && bal !== null && !isNaN(Number(bal))){
+          return res.json({ok:true, success:true, balance:Number(bal), data:d});
+        }
+        if(d.status===true && d.data) return res.json({ok:true, success:true, balance:Number(d.data.balance||d.data.wallet_balance||0), data:d});
+      }catch(e){ continue; }
     }
-    return res.json({ok:false, success:false, balance:0, reason:'Could not get balance - CheapDataSales API no answer for balance endpoint. Your Key may still be correct - try a small Buy (Glo 200MB ₦160) to confirm. Debug: '+tries.slice(0,3).join(' | ')});
-  }catch(e){ return res.json({ok:false, success:false, balance:0, reason:e.message}); }
+    return res.json({ok:false, success:false, balance:0, reason:'CheapDataSales Balance - could not read balance from autobiz endpoint. Check Dashboard > Check Balance in API Docs for correct action name, post me picture.'});
+  }catch(e){ return res.json({ok:false, success:false, balance:0, reason:String(e.message).slice(0,200)}); }
 });
 // NEW: CheapDataSales Test that does NOT depend on balance endpoint - tries to list plans to validate Key
 app.get('/api/cheap-test', async (req,res)=>{
