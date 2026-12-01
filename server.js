@@ -1,4 +1,4 @@
-// DATATECH v47 - Balance Object Fix - UNIQUE-47-BALANCE-OBJECT-FIX-CHECK
+// DATATECH v47.1 - Balance Object Fix + Admin Route Fix - UNIQUE-47.1-ADMIN-FIX-CHECK
 // CheapDataSales + VTPass Only - Husmo removed - VTU.ng removed
 const express = require('express');
 const app = express();
@@ -117,5 +117,10 @@ app.get('/', (req,res)=>{
   refreshBal();
   </script></body></html>`);
 });
+
+// v47 FIX: /admin and /customer routes - previously missing, caused Cannot GET /admin
+app.get('/admin', (req,res)=> res.redirect('/'));
+app.get('/customer', (req,res)=> res.redirect('/'));
+app.get('/admin/', (req,res)=> res.redirect('/'));
 
 app.listen(PORT, ()=> console.log('DATATECH v47 listening on '+PORT));
