@@ -205,5 +205,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF). Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
