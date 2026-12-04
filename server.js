@@ -39,7 +39,7 @@ async function vtpassBuy(type, network, phone, amount){
 }
 async function smeplugBuy(type, network, phone, amount){
   if(!SMEPLUG_KEY || !providerSettings.smeplugEnabled) return { ok:false, reason:'SmePlug key not set or disabled' };
-  const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime' : SMEPLUG_BASE+'/data';
+  const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime/purchase' : SMEPLUG_BASE+'/data/purchase';
   try{ const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SMEPLUG_KEY},body:JSON.stringify({network, phone, amount, plan: type})}); const j=await r.json().catch(()=>({})); const ok = j.status===true || j.success===true || j.code==='000'; return { ok, data:j, request_id: j.request_id || ref('SME') }; }catch(e){ return { ok:false, reason:String(e) }; }
 }
 async function cheapBuy(type, network, phone, amount){
