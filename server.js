@@ -1,20 +1,11 @@
 // DATATECH VTU v73 - Permanent Wallet + Auto-Switch Server
-// Providers: 1. VTPass (95-98%) 2. SmePlug (90-95%) 3. CheapDataSales (70-80%)
-// Paystack: Dedicated NUBAN (Permanent Account, Wema Bank) + Checkout + Verify
-// Wallet: Permanent, never expires. Refunds for failed orders.
-// Keys are NEVER in this file. They come from Render Environment only:
-// VTPASS_LIVE_API_KEY, VTPASS_LIVE_PUBLIC_KEY, VTPASS_LIVE_SECRET_KEY,
-// SMEPLUG_API_KEY, CHEAPDATASALES_API_KEY, PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
-
 const PORT = process.env.PORT || 3000;
-
-// ---------- Config from Environment only ----------
 const VTPASS_BASE = process.env.VTPASS_LIVE_API_KEY ? 'https://vtpass.com/api' : 'https://sandbox.vtpass.com/api';
 const VTPASS_KEY = process.env.VTPASS_LIVE_API_KEY || process.env.VTPASS_API_KEY || '';
 const VTPASS_PUB = process.env.VTPASS_LIVE_PUBLIC_KEY || process.env.VTPASS_PUBLIC_KEY || '';
@@ -25,8 +16,6 @@ const CHEAP_KEY = process.env.CHEAPDATASALES_API_KEY || process.env.CHEAPDATA_AP
 const CHEAP_BASE = 'https://api.cheapdatasales.com/api/v1';
 const PAYSTACK_SEC = process.env.PAYSTACK_SECRET_KEY || '';
 const PAYSTACK_PUB = process.env.PAYSTACK_PUBLIC_KEY || '';
-
-// ---------- In-memory store (Render keeps this while running; wallet is permanent in app records too) ----------
 let wallet = { phone: '07044102707', name: 'Ugochukwu Ojukwu', email: 'ojukwupaul2@gmail.com', customerCode: 'CUS_g6hccc68dtiliqr', balance: 500 };
 let history = [
   { id: 'tx1796338922688', date: '04/12/2026', title: 'MTN Airtime N100.00', amount: -103, kind: 'debit', provider: 'CheapDataSales', ref: 'AT1796338922690' },
@@ -37,7 +26,6 @@ let history = [
 ];
 let permanentAccount = { number: '', bank: 'Wema Bank', name: 'Ugochukwu Ojukwu', customerCode: 'CUS_g6hccc68dtiliqr', status: 'not_assigned' };
 let providerSettings = { vtpassEnabled: true, smeplugEnabled: true, cheapEnabled: true, order: ['VTPass','SmePlug','CheapDataSales'] };
-
 const VTPASS_DATA = {
   MTN: { serviceID: 'mtn-data', variation: 'mtn-10mb-100', name: 'MTN 10MB - 100', price: 100 },
   AIRTEL: { serviceID: 'airtel-data', variation: 'airt-50', name: 'Airtel 50MB - 100', price: 100 },
@@ -45,11 +33,8 @@ const VTPASS_DATA = {
   '9MOBILE': { serviceID: 'etisalat-data', variation: 'eti-100', name: '9mobile 100MB - 100', price: 100 },
 };
 const VTPASS_AIRTIME = { MTN: 'MTN', AIRTEL: 'AIRTEL', GLO: 'GLO', '9MOBILE': 'ETISALAT' };
-
 function ref(prefix){ return prefix + Date.now() + Math.random().toString(36).slice(2,6).toUpperCase(); }
 function today(){ return new Date().toLocaleDateString('en-GB'); }
-
-// ---------- Provider callers (each returns {ok, data}) ----------
 async function vtpassBuy(type, network, phone, amount){
   if(!VTPASS_KEY || !providerSettings.vtpassEnabled) return { ok:false, reason:'VTPass key not set or disabled' };
   const request_id = ref('');
@@ -64,7 +49,6 @@ async function vtpassBuy(type, network, phone, amount){
 }
 async function smeplugBuy(type, network, phone, amount){
   if(!SMEPLUG_KEY || !providerSettings.smeplugEnabled) return { ok:false, reason:'SmePlug key not set or disabled' };
-  // SmePlug API: POST /data and /airtime with Authorization Bearer key. Adjust endpoint per SmePlug docs if needed.
   const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime' : SMEPLUG_BASE+'/data';
   try{
     const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SMEPLUG_KEY},body:JSON.stringify({network, phone, amount, plan: type})});
@@ -82,16 +66,11 @@ async function cheapBuy(type, network, phone, amount){
     return { ok, data:j, request_id: j.ref || ref('CD') };
   }catch(e){ return { ok:false, reason:String(e) }; }
 }
-
-// ---------- Routes ----------
 app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
 app.get('/api/providers', (req,res)=>res.json({ providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY }));
-
-// Admin saves SmePlug key in app (not in chat) - this endpoint stores it in memory for this run; real key lives in Render Env.
-// In production, set SMEPLUG_API_KEY in Render Environment and restart. This endpoint only toggles enable/disable.
 app.post('/api/providers', (req,res)=>{
   const { vtpassEnabled, smeplugEnabled, cheapEnabled } = req.body||{};
   if(typeof vtpassEnabled==='boolean') providerSettings.vtpassEnabled=vtpassEnabled;
@@ -99,8 +78,6 @@ app.post('/api/providers', (req,res)=>{
   if(typeof cheapEnabled==='boolean') providerSettings.cheapEnabled=cheapEnabled;
   res.json({ success:true, providers: providerSettings });
 });
-
-// BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
   const { type, network, phone, amount } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
@@ -115,16 +92,13 @@ app.post('/api/buy', async (req,res)=>{
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
     if(result.ok){
       wallet.balance -= amt;
-      const entry = { id:'tx'+Date.now(), date: today(), title: `${network} ${type==='airtime'?'Airtime N'+amt : 'Data'} - ${name}`, amount:-amt, kind:'debit', provider:name, ref: result.request_id };
+      const entry = { id:'tx'+Date.now(), date: today(), title: network + ' ' + (type==='airtime'?'Airtime N'+amt : 'Data') + ' - ' + name, amount:-amt, kind:'debit', provider:name, ref: result.request_id };
       history.push(entry);
-      return res.json({ success:true, message:`${name} order successful`, request_id: result.request_id, provider:name, wallet, attempts });
+      return res.json({ success:true, message: name + ' order successful', request_id: result.request_id, provider:name, wallet, attempts });
     }
   }
-  // All failed - NO debit, NO history debit
   return res.json({ success:false, message:'All providers failed - money NOT taken. Try again.', attempts, wallet });
 });
-
-// Refund a failed order (admin)
 app.post('/api/refund', (req,res)=>{
   const { ref: r, amount, title } = req.body||{};
   const amt = Number(amount)||0;
@@ -133,8 +107,6 @@ app.post('/api/refund', (req,res)=>{
   history.push({ id:'refund-'+Date.now(), date: today(), title: title||('Refund - '+r), amount: amt, kind:'credit', provider:'Refund', ref:'REFUND-'+r });
   res.json({ success:true, wallet, history: history.slice(-20) });
 });
-
-// Paystack: Assign Dedicated NUBAN (Permanent Account, Wema Bank) - server only, uses secret from Render Env
 app.post('/api/paystack/dedicated-account', async (req,res)=>{
   if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set in Render Environment. Add PAYSTACK_SECRET_KEY in Render and restart.' });
   if(permanentAccount.number) return res.json({ success:true, permanentAccount, message:'Permanent account already assigned' });
@@ -142,7 +114,7 @@ app.post('/api/paystack/dedicated-account', async (req,res)=>{
     const r=await fetch('https://api.paystack.co/dedicated_account/assign',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+PAYSTACK_SEC},body:JSON.stringify({email: wallet.email, first_name:'Ugochukwu', last_name:'Ojukwu', phone: wallet.phone, preferred_bank:'wema-bank', country:'NG', customer: wallet.customerCode})});
     const j=await r.json().catch(()=>({}));
     if(j.status && j.data && j.data.account_number){
-      permanentAccount = { number: j.data.account_number, bank: j.data.bank?.name||'Wema Bank', name: j.data.account_name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned', raw: j.data };
+      permanentAccount = { number: j.data.account_number, bank: (j.data.bank && j.data.bank.name) || 'Wema Bank', name: j.data.account_name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned', raw: j.data };
       return res.json({ success:true, permanentAccount, message:'Permanent account assigned' });
     }
     return res.json({ success:false, message: j.message||'Paystack did not assign account. Check Paystack Dashboard - Business must be approved for Dedicated Accounts.', paystack: j });
@@ -155,8 +127,6 @@ app.post('/api/paystack/dedicated-account/save', (req,res)=>{
   permanentAccount = { number: String(number), bank: bank||'Wema Bank', name: name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned' };
   res.json({ success:true, permanentAccount });
 });
-
-// Paystack: Verify a checkout ref (Check Payment) - prevents double credit
 app.get('/api/paystack/verify/:ref', async (req,res)=>{
   const refCode = req.params.ref;
   if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set in Render Environment' });
@@ -173,6 +143,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
     return res.json({ success:false, message:'Payment not successful yet', paystack: j });
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
-
-app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.get('/', (req,res)=>res.send('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH v73</title><style>body{font-family:Arial;padding:20px;background:#f4f6fb}button{width:100%;padding:18px;border:0;border-radius:12px;background:#00c853;color:#fff;font-size:18px;font-weight:900}pre{white-space:pre-wrap;background:#fff;padding:14px;border-radius:12px}</style></head><body><h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass - SmePlug - CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><button onclick="go()">Get My Permanent Wema Account</button><pre id="out">Tap the green button above.</pre><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a></p><script>async function go(){const o=document.getElementById("out");o.textContent="Asking Paystack... wait 10 seconds...";try{const r=await fetch("/api/paystack/dedicated-account",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json();o.textContent=JSON.stringify(j,null,2);}catch(e){o.textContent="Error: "+e;}}</script></body></html>'));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
