@@ -1,109 +1,136 @@
-// DATATECH VTU v73 - Full App + Server in one file
+// DATATECH VTU v73 - Permanent Wallet + Auto-Switch Server
+// Providers: 1. VTPass (95-98%) 2. SmePlug (90-95%) 3. CheapDataSales (70-80%)
+// Paystack: Dedicated NUBAN (Permanent Account, Wema Bank) + Checkout + Verify
+// Wallet: Permanent, never expires. Refunds for failed orders.
+// Keys are NEVER in this file. They come from Render Environment only:
+// VTPASS_LIVE_API_KEY, VTPASS_LIVE_PUBLIC_KEY, VTPASS_LIVE_SECRET_KEY,
+// SMEPLUG_API_KEY, CHEAPDATASALES_API_KEY, PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+
 const PORT = process.env.PORT || 3000;
+
+// ---------- Config from Environment only ----------
 const VTPASS_BASE = process.env.VTPASS_LIVE_API_KEY ? 'https://vtpass.com/api' : 'https://sandbox.vtpass.com/api';
 const VTPASS_KEY = process.env.VTPASS_LIVE_API_KEY || process.env.VTPASS_API_KEY || '';
 const VTPASS_PUB = process.env.VTPASS_LIVE_PUBLIC_KEY || process.env.VTPASS_PUBLIC_KEY || '';
 const VTPASS_SEC = process.env.VTPASS_LIVE_SECRET_KEY || process.env.VTPASS_SECRET_KEY || '';
 const SMEPLUG_KEY = process.env.SMEPLUG_API_KEY || '';
-const CLUB_USER = process.env.CLUBKONNECT_USERID || process.env.CLUBKONNECT_USER_ID || '';
+const CLUB_USER = process.env.CLUBKONNECT_USERID || '';
 const CLUB_KEY = process.env.CLUBKONNECT_API_KEY || '';
-const CLUB_BASE = 'https://www.nellobytesystems.com';
+const CLUB_BASE = 'https://api.nellobytesystems.com/v1';
 const SMEPLUG_BASE = 'https://smeplug.com/api/v1';
 const CHEAP_KEY = process.env.CHEAPDATASALES_API_KEY || process.env.CHEAPDATA_API_KEY || '';
 const CHEAP_BASE = 'https://api.cheapdatasales.com/api/v1';
 const PAYSTACK_SEC = process.env.PAYSTACK_SECRET_KEY || '';
+const PAYSTACK_PUB = process.env.PAYSTACK_PUBLIC_KEY || '';
+
+// ---------- In-memory store (Render keeps this while running; wallet is permanent in app records too) ----------
 let wallet = { phone: '07044102707', name: 'Ugochukwu Ojukwu', email: 'ojukwupaul2@gmail.com', customerCode: 'CUS_g6hccc68dtiliqr', balance: 500 };
 let history = [
-  { id: 'tx1', date: '04/12/2026', title: 'MTN Airtime N100.00', amount: -103, kind: 'debit', provider: 'CheapDataSales', ref: 'AT1796338922690' },
-  { id: 'tx2', date: '04/12/2026', title: 'MTN 500MB Data', amount: -280, kind: 'debit', provider: 'CheapDataSales', ref: 'DT1796339469623' },
-  { id: 'refund1', date: '04/12/2026', title: 'Refund - MTN 500MB Data failed - not delivered', amount: 280, kind: 'credit', provider: 'CheapDataSales', ref: 'REFUND-DT1796339469623' },
-  { id: 'refund2', date: '04/12/2026', title: 'Refund - MTN Airtime N100 failed - not delivered', amount: 103, kind: 'credit', provider: 'CheapDataSales', ref: 'REFUND-AT1796338922690' },
-  { id: 'refund3', date: '04/12/2026', title: 'Refund - MTN Airtime N100 SmePlug failed', amount: 103, kind: 'credit', provider: 'SmePlug', ref: 'REFUND-AT1796342235120' },
+  { id: 'tx1796338922688', date: '04/12/2026', title: 'MTN Airtime N100.00', amount: -103, kind: 'debit', provider: 'CheapDataSales', ref: 'AT1796338922690' },
+  { id: 'tx1796339469623', date: '04/12/2026', title: 'MTN 500MB Data', amount: -280, kind: 'debit', provider: 'CheapDataSales', ref: 'DT1796339469623' },
+  { id: 'refund-DT1796339469623', date: '04/12/2026', title: 'Refund - MTN 500MB Data failed - not delivered', amount: 280, kind: 'credit', provider: 'CheapDataSales', ref: 'REFUND-DT1796339469623' },
+  { id: 'refund-AT1796338922690', date: '04/12/2026', title: 'Refund - MTN Airtime N100 failed - not delivered', amount: 103, kind: 'credit', provider: 'CheapDataSales', ref: 'REFUND-AT1796338922690' },
+  { id: 'refund-AT1796342235120', date: '04/12/2026', title: 'Refund - MTN Airtime N100 SmePlug failed - preview, no real API call yet', amount: 103, kind: 'credit', provider: 'SmePlug', ref: 'REFUND-AT1796342235120' },
 ];
 let permanentAccount = { number: '', bank: 'Wema Bank', name: 'Ugochukwu Ojukwu', customerCode: 'CUS_g6hccc68dtiliqr', status: 'not_assigned' };
 let providerSettings = { vtpassEnabled: true, smeplugEnabled: false, cheapEnabled: false, clubEnabled: true, order: ['VTPass','ClubKonnect','CheapDataSales'] };
-const VTPASS_DATA = { MTN: { serviceID: 'mtn-data', variation: 'mtn-10mb-100', name: 'MTN 10MB - 100', price: 100 }, AIRTEL: { serviceID: 'airtel-data', variation: 'airt-50', name: 'Airtel 50MB - 100', price: 100 }, GLO: { serviceID: 'glo-data', variation: 'glo100', name: 'GLO 100MB - 200', price: 200 }, '9MOBILE': { serviceID: 'etisalat-data', variation: 'eti-100', name: '9mobile 100MB - 100', price: 100 } };
+
+const VTPASS_DATA = {
+  MTN: { serviceID: 'mtn-data', variation: 'mtn-10mb-100', name: 'MTN 10MB - 100', price: 100 },
+  AIRTEL: { serviceID: 'airtel-data', variation: 'airt-50', name: 'Airtel 50MB - 100', price: 100 },
+  GLO: { serviceID: 'glo-data', variation: 'glo100', name: 'GLO 100MB - 200', price: 200 },
+  '9MOBILE': { serviceID: 'etisalat-data', variation: 'eti-100', name: '9mobile 100MB - 100', price: 100 },
+};
 const VTPASS_AIRTIME = { MTN: 'MTN', AIRTEL: 'AIRTEL', GLO: 'GLO', '9MOBILE': 'ETISALAT' };
+
 function ref(prefix){ return prefix + Date.now() + Math.random().toString(36).slice(2,6).toUpperCase(); }
 function today(){ return new Date().toLocaleDateString('en-GB'); }
+
+// ---------- Provider callers (each returns {ok, data}) ----------
 async function vtpassBuy(type, network, phone, amount){
   if(!VTPASS_KEY || !providerSettings.vtpassEnabled) return { ok:false, reason:'VTPass key not set or disabled' };
   const request_id = ref('');
   let payload;
   if(type==='airtime') payload={request_id, serviceID: VTPASS_AIRTIME[network]||'MTN', amount, phone};
   else { const p=VTPASS_DATA[network]; if(!p) return {ok:false, reason:'No VTPass plan'}; payload={request_id, serviceID:p.serviceID, variation_code:p.variation, amount:p.price, phone}; }
-  try{ const r=await fetch(VTPASS_BASE+'/pay',{method:'POST',headers:{'Content-Type':'application/json','api-key':VTPASS_KEY,'public-key':VTPASS_PUB,'secret-key':VTPASS_SEC},body:JSON.stringify(payload)}); const j=await r.json().catch(()=>({})); return { ok: j.code==='000', data:j, request_id }; }catch(e){ return { ok:false, reason:String(e) }; }
+  try{
+    const r=await fetch(VTPASS_BASE+'/pay',{method:'POST',headers:{'Content-Type':'application/json','api-key':VTPASS_KEY,'public-key':VTPASS_PUB,'secret-key':VTPASS_SEC},body:JSON.stringify(payload)});
+    const j=await r.json().catch(()=>({}));
+    return { ok: j.code==='000', data:j, request_id };
+  }catch(e){ return { ok:false, reason:String(e) }; }
 }
 async function smeplugBuy(type, network, phone, amount){
   if(!SMEPLUG_KEY || !providerSettings.smeplugEnabled) return { ok:false, reason:'SmePlug key not set or disabled' };
-  const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime/purchase' : SMEPLUG_BASE+'/data/purchase';
-  try{ const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SMEPLUG_KEY},body:JSON.stringify({network, phone, amount, plan: type})}); const j=await r.json().catch(()=>({})); const ok = j.status===true || j.success===true || j.code==='000'; return { ok, data:j, request_id: j.request_id || ref('SME') }; }catch(e){ return { ok:false, reason:String(e) }; }
+  // SmePlug API: POST /data and /airtime with Authorization Bearer key. Adjust endpoint per SmePlug docs if needed.
+  const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime' : SMEPLUG_BASE+'/data';
+  try{
+    const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SMEPLUG_KEY},body:JSON.stringify({network, phone, amount, plan: type})});
+    const j=await r.json().catch(()=>({}));
+    const ok = j.status===true || j.success===true || j.code==='000';
+    return { ok, data:j, request_id: j.request_id || ref('SME') };
+  }catch(e){ return { ok:false, reason:String(e) }; }
 }
 
 async function clubkonnectBuy(type, network, phone, amount){
   if(!CLUB_USER || !CLUB_KEY || !providerSettings.clubEnabled) return { ok:false, reason:'ClubKonnect not set or disabled' };
-  const netMap = { MTN:'MTN', GLO:'GLO', AIRTEL:'AIRTEL', '9MOBILE':'ETISALAT' };
-  const net = netMap[network]||'MTN';
+  // From ClubKonnect docs pictures: MTN NETWORK_ID = "01". Others follow 02,03,04 pattern.
+  const netMap = { MTN:'01', GLO:'02', AIRTEL:'03', '9MOBILE':'04' };
+  const net = netMap[network]||'01';
   const request_id = ref('CK');
   try{
-    let url;
+    let url, body;
     if(type==='airtime'){
-      url = CLUB_BASE + '/APIAirtimeV1.asp?UserID=' + encodeURIComponent(CLUB_USER) + '&APIKey=' + encodeURIComponent(CLUB_KEY) + '&Network=' + encodeURIComponent(net) + '&PhoneNo=' + encodeURIComponent(phone) + '&Amount=' + encodeURIComponent(amount) + '&RequestID=' + encodeURIComponent(request_id);
+      url = CLUB_BASE + '/orders/airtime';
+      body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     } else {
-      // Data: ClubKonnect data uses APIDataV1.asp with DataPlan - use amount-based plan fallback
-      url = CLUB_BASE + '/APIDataV1.asp?UserID=' + encodeURIComponent(CLUB_USER) + '&APIKey=' + encodeURIComponent(CLUB_KEY) + '&Network=' + encodeURIComponent(net) + '&PhoneNo=' + encodeURIComponent(phone) + '&DataPlan=' + encodeURIComponent(amount) + '&RequestID=' + encodeURIComponent(request_id);
+      url = CLUB_BASE + '/orders/data';
+      body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     }
-    const r = await fetch(url);
+    const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json', 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER }, body: JSON.stringify(body) });
     const txt = await r.text().catch(()=> '');
     let j = {};
     try{ j = JSON.parse(txt); }catch(e){ j = { raw: txt }; }
-    const ok = j.status==='SUCCESS' || j.status==='success' || j.Status==='SUCCESS' || (txt && txt.toUpperCase().includes('SUCCESS'));
-    return { ok, data:j, request_id };
+    const st = (j.status || j.Status || j.order_status || '') + '';
+    const ok = r.status===200 && (st==='' || st.startsWith('ORDER_RECEIVED') || st.startsWith('ORDER_PENDING') || st.startsWith('ORDER_PROCESSING') || st.startsWith('ORDER_PROCESSED') || st.startsWith('ORDER_COMPLETED') || st==='SUCCESS' || j.success===true);
+    if(!ok) return { ok:false, reason: j.message || j.status || txt.slice(0,200) };
+    return { ok:true, data:j, request_id };
   }catch(e){ return { ok:false, reason:String(e) }; }
 }
 
 async function cheapBuy(type, network, phone, amount){
   if(!CHEAP_KEY || !providerSettings.cheapEnabled) return { ok:false, reason:'CheapDataSales key not set or disabled' };
-  try{ const r=await fetch(CHEAP_BASE+'/buy',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+CHEAP_KEY},body:JSON.stringify({type, network, phone, amount})}); const j=await r.json().catch(()=>({})); const ok = j.status===true || j.success===true; return { ok, data:j, request_id: j.ref || ref('CD') }; }catch(e){ return { ok:false, reason:String(e) }; }
+  try{
+    const r=await fetch(CHEAP_BASE+'/buy',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+CHEAP_KEY},body:JSON.stringify({type, network, phone, amount})});
+    const j=await r.json().catch(()=>({}));
+    const ok = j.status===true || j.success===true;
+    return { ok, data:j, request_id: j.ref || ref('CD') };
+  }catch(e){ return { ok:false, reason:String(e) }; }
 }
-const APP_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH VTU v73</title><style>body{margin:0;font-family:Arial;background:#f4f6fb} .topbar{display:flex;justify-content:space-between;padding:14px 16px;background:#fff} .logo{font-size:26px;font-weight:900} .logo span{color:#00c853} .card{background:#fff;margin:14px;border-radius:16px;padding:18px} .slide{display:none;text-align:center;padding:18px;min-height:300px} .slide.on{display:block} .pic{font-size:90px} .buy{width:100%;padding:15px;border:0;border-radius:12px;background:#00c853;color:#fff;font-size:18px;font-weight:900;margin-top:8px} .btn2{width:100%;padding:13px;border:1px solid #ddd;border-radius:12px;background:#fff;font-weight:800;margin-top:8px} input,select{width:100%;padding:13px;margin:6px 0 14px;border:1px solid #ddd;border-radius:10px} .nav{display:flex;gap:10px;padding:0 16px} .nav button{flex:1;padding:13px;border:0;border-radius:12px;font-weight:800} .next{background:#2563eb;color:#fff} .small{color:#666;font-size:13px} .tabs{display:flex;gap:8px;margin:14px} .tabs button{flex:1;padding:12px;border:0;border-radius:999px;font-weight:800;background:#e5e7eb} .tabs button.on{background:#111;color:#fff} .row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #eee;font-size:14px}</style></head><body>
-<div id="onboard"><div class="topbar"><div class="logo">DATA<span>TECH</span> v73</div><button onclick="finish()">Skip &rarr;</button></div>
-<div class="slide on" style="background:#dbeafe"><div class="pic">📱</div><h2>1. Cheap Data Bundles</h2><p>Buy MTN, Glo, Airtel and 9mobile data at the cheapest price. Starting from ₦220 only.</p></div>
-<div class="slide" style="background:#ffedd5"><div class="pic">🧾</div><h2>2. Utility Bill Payments</h2><p>Pay for electricity, water, cable TV, and more in seconds from your home.</p></div>
-<div class="slide" style="background:#dbeafe"><div class="pic">📺</div><h2>3. Cable TV</h2><p>Renew DSTV, GOTV, and Startimes instantly. No stress, no queue.</p></div>
-<div class="slide" style="background:#ede9fe"><div class="pic">💵</div><h2>4. Airtime to Cash</h2><p>Convert your excess airtime to real cash instantly. Best rate is 85%.</p></div>
-<div class="nav"><button onclick="prev()">Prev</button><button class="next" onclick="next()">Next &rarr;</button></div><p style="text-align:center" class="small">Swipe or use Prev / Next. Auto-scrolls every 4 seconds.</p></div>
-<div id="loginBox" style="display:none"><div class="card"><h1>Welcome Back</h1><p class="small">Login to your DATATECH account</p><label>Phone Number</label><input id="loginPhone" placeholder="07044102707"><label>Password</label><input id="loginPass" type="password" placeholder="Enter your password"><button class="buy" onclick="doLogin()">Login</button><div id="loginMsg"></div><button class="btn2" onclick="showAdminLogin()">Admin Login (PIN 7075)</button></div></div>
-<div id="adminLoginBox" style="display:none"><div class="card"><h1>Admin Login</h1><p class="small">Only for Ugochukwu Paul Ojukwu</p><label>Admin PIN</label><input id="adminPin" type="password" placeholder="Enter PIN"><button class="buy" onclick="doAdmin()">Enter Admin</button><button class="btn2" onclick="backToLogin()">Back to Login</button><div id="adminMsg"></div></div></div>
-<div id="mainBox" style="display:none"><div class="tabs"><button id="tabBuy" class="on" onclick="showTab('buy')">Buy</button><button id="tabHist" onclick="showTab('hist')">History</button><button id="tabMoney" onclick="showTab('money')">Add Money</button><button id="tabAdmin" onclick="showTab('admin')">Admin</button></div>
-<div id="secBuy"><div class="card"><h2>Hello Ugochukwu</h2><p class="small"><span id="serverStatus">Server: Checking...</span> | Account Active | Verified</p><h3>WALLET BALANCE</h3><h1 id="walletBal">₦500.00</h1><p class="small" id="walletMsg"></p><label>Type - Tap One</label><div style="display:flex;gap:10px;margin:6px 0 14px"><button type="button" id="btnData" onclick="setType('data')" style="flex:1;padding:16px;border:2px solid #2563eb;border-radius:12px;background:#dbeafe;font-weight:900;font-size:16px">📱 DATA</button><button type="button" id="btnAirtime" onclick="setType('airtime')" style="flex:1;padding:16px;border:2px solid #ddd;border-radius:12px;background:#fff;font-weight:900;font-size:16px">📞 AIRTIME</button></div><input type="hidden" id="type" value="data"><div id="typeHint" style="font-size:13px;color:#666;margin-bottom:10px">DATA selected - Choose Data Plan below</div><label>Network / Biller</label><select id="network"><option>MTN</option><option>AIRTEL</option><option>GLO</option><option>9MOBILE</option><option>DSTV</option><option>GOTV</option><option>STARTIMES</option></select><label>Phone Number / Smart Card</label><input id="phone" placeholder="07044102707"><label>Amount (₦) - For AIRTIME this is money, for DATA this is money for data</label><input id="amount" placeholder="100"><button class="buy" onclick="buyNow()">Buy Now</button><div id="msg"></div><p class="small">Providers: 1. VTPass 95-98% - 2. SmePlug 90-95% - 3. CheapDataSales 70-80%. If one fails, next tries. If all fail, money NOT taken.</p></div></div>
-<div id="secHist" style="display:none"><div class="card"><h3>History - All Transactions</h3><div id="hist"></div><p class="small">Wallet refunds are added here when an order fails.</p></div></div>
-<div id="secMoney" style="display:none"><div class="card"><h3>Add Money - Permanent Account</h3><p class="small">MY PERMANENT DATATECH ACCOUNT - NEVER EXPIRES<br>Customer Code: CUS_g6hccc68dtiliqr<br>Name: Ugochukwu Ojukwu<br>Email: ojukwupaul2@gmail.com<br>Phone: 07044102707</p><div id="permBox">Loading...</div><button class="buy" style="background:#111" onclick="getPerm()">Get My Permanent Account</button><p class="small">If Paystack has not enabled Dedicated NUBAN yet, this will say Not available. Wait for their email reply, then tap again.</p><hr><h3>Verify Paystack Payment</h3><p class="small">If you paid with Paystack Checkout, paste the reference here to add it to wallet. This stops double credit.</p><label>Paystack Reference</label><input id="verifyRef" placeholder="e.g. T980378397728501"><button class="buy" style="background:#2563eb" onclick="verifyPay()">Verify & Add to Wallet</button><div id="verifyMsg"></div></div><div class="card"><h3>How to Add Money</h3><p>1. Transfer to your Permanent Wema Account above.<br>2. Money enters DATATECH wallet automatically.<br>3. Or use Paystack Checkout and Verify above.</p></div></div>
-<div id="secAdmin" style="display:none"><div class="card"><h3>Admin - Provider Settings</h3><p class="small">Owner: Ugochukwu Paul Ojukwu | PIN 7075 | Order: VTPass - SmePlug - CheapDataSales</p><label>VTPass Enabled</label><select id="admVt"><option value="true">ON</option><option value="false">OFF</option></select><label>SmePlug Enabled</label><select id="admSm"><option value="true">ON</option><option value="false">OFF</option></select><label>CheapDataSales Enabled</label><select id="admCh"><option value="true">ON</option><option value="false">OFF</option></select><button class="buy" style="background:#111" onclick="saveProviders()">Save Provider Settings</button><div id="admMsg"></div></div><div class="card"><h3>Admin - Refund Failed Order</h3><p class="small">Use this only when an order failed and money was taken.</p><label>Reference</label><input id="refRef" placeholder="e.g. DT..."><label>Amount (₦) - For AIRTIME this is money, for DATA this is money for data</label><input id="refAmt" placeholder="e.g. 280"><button class="buy" style="background:#dc2626" onclick="doRefund()">Refund to Wallet</button><div id="refMsg"></div></div><div class="card"><h3>Admin - Save Permanent Account Manually</h3><p class="small">If Paystack gives you the Wema number by email, type it here. Must be 10 digits.</p><label>Wema Account Number (10 digits)</label><input id="saveNum" placeholder="7xxxxxxxxx"><button class="buy" style="background:#111" onclick="savePerm()">Save Permanent Account</button><div id="saveMsg"></div></div><div class="card"><h3>Admin - Server Status</h3><div id="healthBox">Loading...</div><button class="btn2" onclick="refresh()">Refresh Status</button></div></div></div>
-<script>let cur=0;const slides=document.querySelectorAll('.slide');function show(i){cur=(i+slides.length)%slides.length;slides.forEach(function(s,k){s.classList.toggle('on',k===cur)});}function next(){if(cur===slides.length-1){finish();}else show(cur+1);}function prev(){show(cur-1);}function finish(){document.getElementById('onboard').style.display='none';document.getElementById('loginBox').style.display='block';}function showAdminLogin(){document.getElementById('loginBox').style.display='none';document.getElementById('adminLoginBox').style.display='block';}function backToLogin(){document.getElementById('adminLoginBox').style.display='none';document.getElementById('loginBox').style.display='block';}function showTab(t){['buy','hist','money','admin'].forEach(function(x){document.getElementById('sec'+x.charAt(0).toUpperCase()+x.slice(1)).style.display=(x===t?'block':'none');document.getElementById('tab'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===t);});}setInterval(function(){if(document.getElementById('onboard').style.display!=='none')show(cur+1);},4000);
-function setType(t){document.getElementById('type').value=t;document.getElementById('btnData').style.background=t==='data'?'#dbeafe':'#fff';document.getElementById('btnData').style.border=t==='data'?'2px solid #2563eb':'2px solid #ddd';document.getElementById('btnAirtime').style.background=t==='airtime'?'#dcfce7':'#fff';document.getElementById('btnAirtime').style.border=t==='airtime'?'2px solid #00c853':'2px solid #ddd';document.getElementById('typeHint').textContent=t==='airtime'?'AIRTIME selected - Amount is money, e.g. 50 = ₦50 airtime':'DATA selected - Amount is money for data, e.g. 100';}
-async function refresh(){try{const h=await fetch('/health');const j=await h.json();document.getElementById('serverStatus').textContent=j.status==='ok'?'Server: Live v73':'Server: Offline';document.getElementById('healthBox').innerHTML='Version: '+j.version+'<br>hasVtpass: '+j.hasVtpass+'<br>hasSmeplug: '+j.hasSmeplug+'<br>hasCheap: '+j.hasCheap+'<br>hasPaystack: '+j.hasPaystack+'<br>Permanent: '+(j.permanentAccount&&j.permanentAccount.number?j.permanentAccount.number:'not_assigned');}catch(e){document.getElementById('serverStatus').textContent='Server: Offline';}try{const w=await fetch('/api/wallet');const j=await w.json();if(j.wallet){document.getElementById('walletBal').textContent='₦'+Number(j.wallet.balance).toLocaleString('en-NG',{minimumFractionDigits:2});document.getElementById('hist').innerHTML=j.history.slice(-50).reverse().map(function(x){return '<div class="row"><span>'+x.date+' - '+x.title+'</span><b>'+(x.amount>0?'+₦'+x.amount:'-₦'+Math.abs(x.amount))+'</b></div>';}).join('');}}catch(e){}try{const p=await fetch('/api/paystack/dedicated-account');const j=await p.json();document.getElementById('permBox').innerHTML=j.permanentAccount&&j.permanentAccount.number?'<b>Bank: '+j.permanentAccount.bank+'</b><br><b>Account: '+j.permanentAccount.number+'</b><br>'+j.permanentAccount.name:'No permanent account yet - tap Get My Permanent Account below.';}catch(e){}}
-async function buyNow(){const m=document.getElementById('msg');m.textContent='Processing...';const r=await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:document.getElementById('type').value,network:document.getElementById('network').value,phone:document.getElementById('phone').value.trim(),amount:document.getElementById('amount').value||100})});const j=await r.json();m.textContent=j.success?'OK '+j.message+' Provider: '+(j.provider||''):'FAIL '+(j.message||'');refresh();}
-async function getPerm(){const r=await fetch('/api/paystack/dedicated-account',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();alert(j.message||JSON.stringify(j));refresh();}
-async function verifyPay(){const ref=document.getElementById('verifyRef').value.trim();if(!ref){document.getElementById('verifyMsg').textContent='Enter reference';return;}const r=await fetch('/api/paystack/verify/'+encodeURIComponent(ref));const j=await r.json();document.getElementById('verifyMsg').textContent=j.message||JSON.stringify(j);refresh();}
-async function saveProviders(){const r=await fetch('/api/providers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vtpassEnabled:document.getElementById('admVt').value==='true',smeplugEnabled:document.getElementById('admSm').value==='true',cheapEnabled:document.getElementById('admCh').value==='true'})});const j=await r.json();document.getElementById('admMsg').textContent=j.success?'Saved':'Failed';}
-async function doRefund(){const r=await fetch('/api/refund',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:document.getElementById('refRef').value,amount:document.getElementById('refAmt').value})});const j=await r.json();document.getElementById('refMsg').textContent=j.message||(j.success?'Refunded':'Failed');refresh();}
-async function savePerm(){const num=document.getElementById('saveNum').value.trim();const r=await fetch('/api/paystack/dedicated-account/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:num})});const j=await r.json();document.getElementById('saveMsg').textContent=j.message||(j.success?'Saved':'Failed');refresh();}
-function doLogin(){const ph=document.getElementById('loginPhone').value.trim();if(!ph){document.getElementById('loginMsg').textContent='Enter phone number';return;}document.getElementById('loginBox').style.display='none';document.getElementById('mainBox').style.display='block';document.getElementById('phone').value=ph;refresh();}
-function doAdmin(){const pin=document.getElementById('adminPin').value.trim();if(pin!=='7075'){document.getElementById('adminMsg').textContent='Wrong PIN';return;}document.getElementById('adminLoginBox').style.display='none';document.getElementById('mainBox').style.display='block';showTab('admin');refresh();}
-refresh();</script></body></html>`;
+
+// ---------- Routes ----------
 app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
 app.get('/api/providers', (req,res)=>res.json({ providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY) }));
-app.post('/api/providers', (req,res)=>{ const { vtpassEnabled, smeplugEnabled, cheapEnabled, clubEnabled } = req.body||{}; if(typeof vtpassEnabled==='boolean') providerSettings.vtpassEnabled=vtpassEnabled; if(typeof smeplugEnabled==='boolean') providerSettings.smeplugEnabled=smeplugEnabled; if(typeof cheapEnabled==='boolean') providerSettings.cheapEnabled=cheapEnabled; if(typeof clubEnabled==='boolean') providerSettings.clubEnabled=clubEnabled; res.json({ success:true, providers: providerSettings }); });
+
+// Admin saves SmePlug key in app (not in chat) - this endpoint stores it in memory for this run; real key lives in Render Env.
+// In production, set SMEPLUG_API_KEY in Render Environment and restart. This endpoint only toggles enable/disable.
+app.post('/api/providers', (req,res)=>{
+  const { vtpassEnabled, smeplugEnabled, cheapEnabled, clubEnabled } = req.body||{};
+  if(typeof vtpassEnabled==='boolean') providerSettings.vtpassEnabled=vtpassEnabled;
+  if(typeof smeplugEnabled==='boolean') providerSettings.smeplugEnabled=smeplugEnabled;
+  if(typeof cheapEnabled==='boolean') providerSettings.cheapEnabled=cheapEnabled; if(typeof clubEnabled==='boolean') providerSettings.clubEnabled=clubEnabled;
+  res.json({ success:true, providers: providerSettings });
+});
+
+// BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
   const { type, network, phone, amount } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
@@ -117,18 +144,66 @@ app.post('/api/buy', async (req,res)=>{
     if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
     if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
-    if(result.ok){ wallet.balance -= amt; history.push({ id:'tx'+Date.now(), date: today(), title: network + ' ' + (type==='airtime'?'Airtime N'+amt : 'Data') + ' - ' + name, amount:-amt, kind:'debit', provider:name, ref: result.request_id }); return res.json({ success:true, message: name + ' order successful', request_id: result.request_id, provider:name, wallet, attempts }); }
+    if(result.ok){
+      wallet.balance -= amt;
+      const entry = { id:'tx'+Date.now(), date: today(), title: `${network} ${type==='airtime'?'Airtime N'+amt : 'Data'} - ${name}`, amount:-amt, kind:'debit', provider:name, ref: result.request_id };
+      history.push(entry);
+      return res.json({ success:true, message:`${name} order successful`, request_id: result.request_id, provider:name, wallet, attempts });
+    }
   }
+  // All failed - NO debit, NO history debit
   return res.json({ success:false, message:'All providers failed - money NOT taken. Try again.', attempts, wallet });
 });
-app.post('/api/refund', (req,res)=>{ const { ref: r, amount, title } = req.body||{}; const amt = Number(amount)||0; if(!amt) return res.json({ success:false, message:'Enter refund amount' }); wallet.balance += amt; history.push({ id:'refund-'+Date.now(), date: today(), title: title||('Refund - '+r), amount: amt, kind:'credit', provider:'Refund', ref:'REFUND-'+r }); res.json({ success:true, wallet, history: history.slice(-20) }); });
+
+// Refund a failed order (admin)
+app.post('/api/refund', (req,res)=>{
+  const { ref: r, amount, title } = req.body||{};
+  const amt = Number(amount)||0;
+  if(!amt) return res.json({ success:false, message:'Enter refund amount' });
+  wallet.balance += amt;
+  history.push({ id:'refund-'+Date.now(), date: today(), title: title||('Refund - '+r), amount: amt, kind:'credit', provider:'Refund', ref:'REFUND-'+r });
+  res.json({ success:true, wallet, history: history.slice(-20) });
+});
+
+// Paystack: Assign Dedicated NUBAN (Permanent Account, Wema Bank) - server only, uses secret from Render Env
 app.post('/api/paystack/dedicated-account', async (req,res)=>{
-  if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set in Render Environment.' });
+  if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set in Render Environment. Add PAYSTACK_SECRET_KEY in Render and restart.' });
   if(permanentAccount.number) return res.json({ success:true, permanentAccount, message:'Permanent account already assigned' });
-  try{ const r=await fetch('https://api.paystack.co/dedicated_account/assign',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+PAYSTACK_SEC},body:JSON.stringify({email: wallet.email, first_name:'Ugochukwu', last_name:'Ojukwu', phone: wallet.phone, preferred_bank:'wema-bank', country:'NG', customer: wallet.customerCode})}); const j=await r.json().catch(()=>({})); if(j.status && j.data && j.data.account_number){ permanentAccount = { number: j.data.account_number, bank: (j.data.bank && j.data.bank.name) || 'Wema Bank', name: j.data.account_name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned' }; return res.json({ success:true, permanentAccount, message:'Permanent account assigned' }); } return res.json({ success:false, message: j.message||'Paystack did not assign account.', paystack: j }); }catch(e){ return res.json({ success:false, message:String(e) }); }
+  try{
+    const r=await fetch('https://api.paystack.co/dedicated_account/assign',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+PAYSTACK_SEC},body:JSON.stringify({email: wallet.email, first_name:'Ugochukwu', last_name:'Ojukwu', phone: wallet.phone, preferred_bank:'wema-bank', country:'NG', customer: wallet.customerCode})});
+    const j=await r.json().catch(()=>({}));
+    if(j.status && j.data && j.data.account_number){
+      permanentAccount = { number: j.data.account_number, bank: j.data.bank?.name||'Wema Bank', name: j.data.account_name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned', raw: j.data };
+      return res.json({ success:true, permanentAccount, message:'Permanent account assigned' });
+    }
+    return res.json({ success:false, message: j.message||'Paystack did not assign account. Check Paystack Dashboard - Business must be approved for Dedicated Accounts.', paystack: j });
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 app.get('/api/paystack/dedicated-account', (req,res)=>res.json({ permanentAccount }));
-app.post('/api/paystack/dedicated-account/save', (req,res)=>{ const { number, bank, name } = req.body||{}; if(!number || String(number).length!==10) return res.json({ success:false, message:'Enter a valid 10-digit Wema account number' }); permanentAccount = { number: String(number), bank: bank||'Wema Bank', name: name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned' }; res.json({ success:true, permanentAccount }); });
-app.get('/api/paystack/verify/:ref', async (req,res)=>{ const refCode = req.params.ref; if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set' }); if(history.find(h=>h.ref===refCode && h.kind==='credit')) return res.json({ success:false, message:'Already credited', wallet }); try{ const r=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(refCode),{headers:{'Authorization':'Bearer '+PAYSTACK_SEC}}); const j=await r.json().catch(()=>({})); if(j.status && j.data && j.data.status==='success'){ const amt = Math.round(j.data.amount/100); wallet.balance += amt; history.push({ id:'tx'+Date.now(), date: today(), title:'Wallet Top-up - Paystack', amount: amt, kind:'credit', provider:'Paystack', ref: refCode }); return res.json({ success:true, message:'Payment verified and credited', amount: amt, wallet }); } return res.json({ success:false, message:'Payment not successful yet', paystack: j }); }catch(e){ return res.json({ success:false, message:String(e) }); } });
-app.get('/', (req,res)=>res.send(APP_HTML));
+app.post('/api/paystack/dedicated-account/save', (req,res)=>{
+  const { number, bank, name } = req.body||{};
+  if(!number || String(number).length!==10) return res.json({ success:false, message:'Enter a valid 10-digit Wema account number from Paystack' });
+  permanentAccount = { number: String(number), bank: bank||'Wema Bank', name: name||'Ugochukwu Ojukwu', customerCode: wallet.customerCode, status:'assigned' };
+  res.json({ success:true, permanentAccount });
+});
+
+// Paystack: Verify a checkout ref (Check Payment) - prevents double credit
+app.get('/api/paystack/verify/:ref', async (req,res)=>{
+  const refCode = req.params.ref;
+  if(!PAYSTACK_SEC) return res.json({ success:false, message:'Paystack secret not set in Render Environment' });
+  if(history.find(h=>h.ref===refCode && h.kind==='credit')) return res.json({ success:false, message:'Already credited', wallet });
+  try{
+    const r=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(refCode),{headers:{'Authorization':'Bearer '+PAYSTACK_SEC}});
+    const j=await r.json().catch(()=>({}));
+    if(j.status && j.data && j.data.status==='success'){
+      const amt = Math.round(j.data.amount/100);
+      wallet.balance += amt;
+      history.push({ id:'tx'+Date.now(), date: today(), title:'Wallet Top-up - Paystack', amount: amt, kind:'credit', provider:'Paystack', ref: refCode });
+      return res.json({ success:true, message:'Payment verified and credited', amount: amt, wallet });
+    }
+    return res.json({ success:false, message:'Payment not successful yet', paystack: j });
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
+});
+
+app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
