@@ -11,6 +11,9 @@ const VTPASS_KEY = process.env.VTPASS_LIVE_API_KEY || process.env.VTPASS_API_KEY
 const VTPASS_PUB = process.env.VTPASS_LIVE_PUBLIC_KEY || process.env.VTPASS_PUBLIC_KEY || '';
 const VTPASS_SEC = process.env.VTPASS_LIVE_SECRET_KEY || process.env.VTPASS_SECRET_KEY || '';
 const SMEPLUG_KEY = process.env.SMEPLUG_API_KEY || '';
+const CLUB_USER = process.env.CLUBKONNECT_USERID || process.env.CLUBKONNECT_USER_ID || '';
+const CLUB_KEY = process.env.CLUBKONNECT_API_KEY || '';
+const CLUB_BASE = 'https://www.nellobytesystems.com';
 const SMEPLUG_BASE = 'https://smeplug.com/api/v1';
 const CHEAP_KEY = process.env.CHEAPDATASALES_API_KEY || process.env.CHEAPDATA_API_KEY || '';
 const CHEAP_BASE = 'https://api.cheapdatasales.com/api/v1';
@@ -24,7 +27,7 @@ let history = [
   { id: 'refund3', date: '04/12/2026', title: 'Refund - MTN Airtime N100 SmePlug failed', amount: 103, kind: 'credit', provider: 'SmePlug', ref: 'REFUND-AT1796342235120' },
 ];
 let permanentAccount = { number: '', bank: 'Wema Bank', name: 'Ugochukwu Ojukwu', customerCode: 'CUS_g6hccc68dtiliqr', status: 'not_assigned' };
-let providerSettings = { vtpassEnabled: true, smeplugEnabled: true, cheapEnabled: true, order: ['VTPass','SmePlug','CheapDataSales'] };
+let providerSettings = { vtpassEnabled: true, smeplugEnabled: false, cheapEnabled: false, clubEnabled: true, order: ['VTPass','ClubKonnect','CheapDataSales'] };
 const VTPASS_DATA = { MTN: { serviceID: 'mtn-data', variation: 'mtn-10mb-100', name: 'MTN 10MB - 100', price: 100 }, AIRTEL: { serviceID: 'airtel-data', variation: 'airt-50', name: 'Airtel 50MB - 100', price: 100 }, GLO: { serviceID: 'glo-data', variation: 'glo100', name: 'GLO 100MB - 200', price: 200 }, '9MOBILE': { serviceID: 'etisalat-data', variation: 'eti-100', name: '9mobile 100MB - 100', price: 100 } };
 const VTPASS_AIRTIME = { MTN: 'MTN', AIRTEL: 'AIRTEL', GLO: 'GLO', '9MOBILE': 'ETISALAT' };
 function ref(prefix){ return prefix + Date.now() + Math.random().toString(36).slice(2,6).toUpperCase(); }
@@ -42,6 +45,29 @@ async function smeplugBuy(type, network, phone, amount){
   const endpoint = type==='airtime' ? SMEPLUG_BASE+'/airtime/purchase' : SMEPLUG_BASE+'/data/purchase';
   try{ const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SMEPLUG_KEY},body:JSON.stringify({network, phone, amount, plan: type})}); const j=await r.json().catch(()=>({})); const ok = j.status===true || j.success===true || j.code==='000'; return { ok, data:j, request_id: j.request_id || ref('SME') }; }catch(e){ return { ok:false, reason:String(e) }; }
 }
+
+async function clubkonnectBuy(type, network, phone, amount){
+  if(!CLUB_USER || !CLUB_KEY || !providerSettings.clubEnabled) return { ok:false, reason:'ClubKonnect not set or disabled' };
+  const netMap = { MTN:'MTN', GLO:'GLO', AIRTEL:'AIRTEL', '9MOBILE':'ETISALAT' };
+  const net = netMap[network]||'MTN';
+  const request_id = ref('CK');
+  try{
+    let url;
+    if(type==='airtime'){
+      url = CLUB_BASE + '/APIAirtimeV1.asp?UserID=' + encodeURIComponent(CLUB_USER) + '&APIKey=' + encodeURIComponent(CLUB_KEY) + '&Network=' + encodeURIComponent(net) + '&PhoneNo=' + encodeURIComponent(phone) + '&Amount=' + encodeURIComponent(amount) + '&RequestID=' + encodeURIComponent(request_id);
+    } else {
+      // Data: ClubKonnect data uses APIDataV1.asp with DataPlan - use amount-based plan fallback
+      url = CLUB_BASE + '/APIDataV1.asp?UserID=' + encodeURIComponent(CLUB_USER) + '&APIKey=' + encodeURIComponent(CLUB_KEY) + '&Network=' + encodeURIComponent(net) + '&PhoneNo=' + encodeURIComponent(phone) + '&DataPlan=' + encodeURIComponent(amount) + '&RequestID=' + encodeURIComponent(request_id);
+    }
+    const r = await fetch(url);
+    const txt = await r.text().catch(()=> '');
+    let j = {};
+    try{ j = JSON.parse(txt); }catch(e){ j = { raw: txt }; }
+    const ok = j.status==='SUCCESS' || j.status==='success' || j.Status==='SUCCESS' || (txt && txt.toUpperCase().includes('SUCCESS'));
+    return { ok, data:j, request_id };
+  }catch(e){ return { ok:false, reason:String(e) }; }
+}
+
 async function cheapBuy(type, network, phone, amount){
   if(!CHEAP_KEY || !providerSettings.cheapEnabled) return { ok:false, reason:'CheapDataSales key not set or disabled' };
   try{ const r=await fetch(CHEAP_BASE+'/buy',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+CHEAP_KEY},body:JSON.stringify({type, network, phone, amount})}); const j=await r.json().catch(()=>({})); const ok = j.status===true || j.success===true; return { ok, data:j, request_id: j.ref || ref('CD') }; }catch(e){ return { ok:false, reason:String(e) }; }
@@ -72,12 +98,12 @@ async function savePerm(){const num=document.getElementById('saveNum').value.tri
 function doLogin(){const ph=document.getElementById('loginPhone').value.trim();if(!ph){document.getElementById('loginMsg').textContent='Enter phone number';return;}document.getElementById('loginBox').style.display='none';document.getElementById('mainBox').style.display='block';document.getElementById('phone').value=ph;refresh();}
 function doAdmin(){const pin=document.getElementById('adminPin').value.trim();if(pin!=='7075'){document.getElementById('adminMsg').textContent='Wrong PIN';return;}document.getElementById('adminLoginBox').style.display='none';document.getElementById('mainBox').style.display='block';showTab('admin');refresh();}
 refresh();</script></body></html>`;
-app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
+app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
-app.get('/api/providers', (req,res)=>res.json({ providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY }));
-app.post('/api/providers', (req,res)=>{ const { vtpassEnabled, smeplugEnabled, cheapEnabled } = req.body||{}; if(typeof vtpassEnabled==='boolean') providerSettings.vtpassEnabled=vtpassEnabled; if(typeof smeplugEnabled==='boolean') providerSettings.smeplugEnabled=smeplugEnabled; if(typeof cheapEnabled==='boolean') providerSettings.cheapEnabled=cheapEnabled; res.json({ success:true, providers: providerSettings }); });
+app.get('/api/providers', (req,res)=>res.json({ providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY) }));
+app.post('/api/providers', (req,res)=>{ const { vtpassEnabled, smeplugEnabled, cheapEnabled, clubEnabled } = req.body||{}; if(typeof vtpassEnabled==='boolean') providerSettings.vtpassEnabled=vtpassEnabled; if(typeof smeplugEnabled==='boolean') providerSettings.smeplugEnabled=smeplugEnabled; if(typeof cheapEnabled==='boolean') providerSettings.cheapEnabled=cheapEnabled; if(typeof clubEnabled==='boolean') providerSettings.clubEnabled=clubEnabled; res.json({ success:true, providers: providerSettings }); });
 app.post('/api/buy', async (req,res)=>{
   const { type, network, phone, amount } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
@@ -88,6 +114,7 @@ app.post('/api/buy', async (req,res)=>{
     let result;
     if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
     if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
     if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
     if(result.ok){ wallet.balance -= amt; history.push({ id:'tx'+Date.now(), date: today(), title: network + ' ' + (type==='airtime'?'Airtime N'+amt : 'Data') + ' - ' + name, amount:-amt, kind:'debit', provider:name, ref: result.request_id }); return res.json({ success:true, message: name + ' order successful', request_id: result.request_id, provider:name, wallet, attempts }); }
