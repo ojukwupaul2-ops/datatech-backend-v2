@@ -130,6 +130,32 @@ app.post('/api/providers', (req,res)=>{
   res.json({ success:true, providers: providerSettings });
 });
 
+
+// GET buy-test for direct browser open (bypasses meta.ai fetch block): /api/buy-test?type=airtime&network=MTN&phone=07044102707&amount=50
+app.get('/api/buy-test', async (req,res)=>{
+  const type = req.query.type || 'airtime';
+  const network = req.query.network || 'MTN';
+  const phone = req.query.phone || '07044102707';
+  const amt = Number(req.query.amount)||50;
+  if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance', balance: wallet.balance });
+  const attempts = [];
+  for(const name of providerSettings.order){
+    let result;
+    if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
+    if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
+    if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
+    attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
+    if(result.ok){
+      wallet.balance -= amt;
+      const tx = { id:'tx'+Date.now(), date: new Date().toLocaleDateString('en-GB'), title: network+' '+type+' N'+amt, amount:-amt, kind:'debit', provider:name, ref: result.request_id||('AT'+Date.now()) };
+      history.unshift(tx);
+      return res.json({ success:true, message:'Success via '+name+'! N'+amt+' '+type+' to '+phone, provider:name, balance: wallet.balance, attempts, ref: tx.ref });
+    }
+  }
+  return res.json({ success:false, message:'All providers failed - money NOT debited', balance: wallet.balance, attempts });
+});
+
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
   const { type, network, phone, amount } = req.body||{};
