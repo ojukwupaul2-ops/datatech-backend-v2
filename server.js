@@ -130,32 +130,6 @@ app.post('/api/providers', (req,res)=>{
   res.json({ success:true, providers: providerSettings });
 });
 
-
-// GET buy-test for direct browser open (bypasses meta.ai fetch block): /api/buy-test?type=airtime&network=MTN&phone=07044102707&amount=50
-app.get('/api/buy-test', async (req,res)=>{
-  const type = req.query.type || 'airtime';
-  const network = req.query.network || 'MTN';
-  const phone = req.query.phone || '07044102707';
-  const amt = Number(req.query.amount)||50;
-  if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance', balance: wallet.balance });
-  const attempts = [];
-  for(const name of providerSettings.order){
-    let result;
-    if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
-    if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
-    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
-    if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
-    attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
-    if(result.ok){
-      wallet.balance -= amt;
-      const tx = { id:'tx'+Date.now(), date: new Date().toLocaleDateString('en-GB'), title: network+' '+type+' N'+amt, amount:-amt, kind:'debit', provider:name, ref: result.request_id||('AT'+Date.now()) };
-      history.unshift(tx);
-      return res.json({ success:true, message:'Success via '+name+'! N'+amt+' '+type+' to '+phone, provider:name, balance: wallet.balance, attempts, ref: tx.ref });
-    }
-  }
-  return res.json({ success:false, message:'All providers failed - money NOT debited', balance: wallet.balance, attempts });
-});
-
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
   const { type, network, phone, amount } = req.body||{};
@@ -231,5 +205,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF). Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.get('/', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH VTU v73</title><style>body{font-family:system-ui;margin:0;background:#0f172a;color:#fff}header{background:#16a34a;padding:16px;text-align:center}header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.9}.wrap{max-width:480px;margin:0 auto;padding:16px}.card{background:#fff;color:#111;border-radius:16px;padding:16px;margin:12px 0}input,select{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc;border-radius:10px;font-size:16px;color:#000;background:#fff}button{width:100%;padding:14px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-size:17px;font-weight:700;margin-top:8px}button:disabled{opacity:.6}.muted{color:#555;font-size:13px}.ok{color:#15803d;font-weight:700}.err{color:#b91c1c;font-weight:700}.row{display:flex;justify-content:space-between}</style></head><body><header><h1>DATATECH VTU v73</h1><p>Real App - Render Engine - ClubKonnect LIVE</p><p style="font-size:13px">VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF)</p></header><div class="wrap"><div class="card"><div class="row"><span>Wallet</span><b id="bal">Loading...</b></div><div class="muted" id="health">Checking Render...</div></div><div class="card"><h3 style="margin:0 0 8px">Buy Airtime - Real</h3><label>Phone</label><input id="phone" value="07044102707" style="color:#000"><label>Network</label><select id="network"><option>MTN</option><option>GLO</option><option>AIRTEL</option><option>9MOBILE</option></select><label>Amount (N)</label><input id="amount" type="number" value="50" style="color:#000;font-weight:700"><button id="buyBtn" onclick="buy()">Buy Airtime - Real via ClubKonnect</button><p id="msg" class="muted">Wake Render first: open this link and wait for Server Running, then buy. Each tap buys real airtime.</p></div><div class="card"><h3 style="margin:0 0 8px">History</h3><div id="hist">Loading...</div><button onclick="loadAll()">Refresh Wallet & History</button></div><div class="card"><p class="muted">Real delivery only via this Render link in Chrome/Firefox. Preview app in chat only saves records. For wake-up (free): open <a href="/health">/health</a> and wait 60s.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a></p></div></div><script>async function loadAll(){try{let w=await (await fetch('/api/wallet')).json();document.getElementById('bal').textContent='N'+(w.balance??w.wallet?.balance??'');let h=await (await fetch('/api/history')).json();let list=h.history||h||[];document.getElementById('hist').innerHTML=list.slice(0,10).map(x=>'<div style="border-bottom:1px solid #eee;padding:6px 0"><b>'+(x.title||'')+'</b><br><span class="muted">'+(x.provider||'')+' | '+(x.amount||'')+'</span></div>').join('')||'No history';let he=await (await fetch('/health')).json();document.getElementById('health').textContent='Render: '+he.status+' v'+he.version+' | ClubKonnect: '+(he.hasClubKonnect?'YES':'NO')+' | VTPass key: '+(he.hasVtpass?'YES':'NO');}catch(e){document.getElementById('health').textContent='Failed to reach Render - wake Render first by opening /health and waiting 60s.'}}async function buy(){let btn=document.getElementById('buyBtn');btn.disabled=true;btn.textContent='Buying...';let msg=document.getElementById('msg');msg.textContent='Calling Render...';try{let r=await (await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'airtime',network:document.getElementById('network').value,phone:document.getElementById('phone').value,amount:Number(document.getElementById('amount').value)})})).json();msg.className=r.success?'ok':'err';msg.textContent=(r.success?'SUCCESS: ':'FAIL: ')+(r.message||JSON.stringify(r))+' | Balance: N'+(r.balance??'');loadAll();}catch(e){msg.className='err';msg.textContent='Failed to reach Render - wake Render first.'}btn.disabled=false;btn.textContent='Buy Airtime - Real via ClubKonnect';}loadAll();</script></body></html>`));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
