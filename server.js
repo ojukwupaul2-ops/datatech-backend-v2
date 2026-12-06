@@ -226,5 +226,38 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>res.sendFile(__dirname + '/index.html'));
+app.get('/', (req,res)=>{
+  res.sendFile(__dirname + '/index.html', (err)=>{
+    if(err){
+      // Fallback - so it NEVER shows Not Found again, even if index.html was not uploaded
+      res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH VTU</title><style>body{font-family:system-ui;margin:0;background:#000;color:#fff}.wrap{max-width:500px;margin:0 auto;padding:16px}.top{display:flex;justify-content:space-between}.card{background:#111;border-radius:16px;padding:18px;margin:12px 0;text-align:center}input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333;background:#fff;color:#000}button{width:100%;padding:13px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-weight:700;margin-top:8px}button.g{background:#16a34a}.hidden{display:none}.dots{letter-spacing:6px;color:#2563eb}</style></head><body><div class="wrap"><div class="top"><b>DATATECH</b><span onclick="startApp()">Skip &rarr;</span></div><div id="onb"><div class="card" id="s1"><h2>Welcome to DATATECH VTU</h2><p>Buy Airtime & Data Fast - Cheap, Fast, Reliable</p><p class="dots">● ○ ○ ○</p><button onclick="nxt(2)">Next &rarr;</button></div><div class="card hidden" id="s2"><h2>Buy Airtime in Seconds</h2><p>MTN, GLO, Airtel, 9mobile - Instant Delivery</p><p class="dots">○ ● ○ ○</p><button onclick="nxt(3)">Next &rarr;</button></div><div class="card hidden" id="s3"><h2>Buy Data Bundles</h2><p>Cheap Data Bundles - Instant Delivery</p><p class="dots">○ ○ ● ○</p><button onclick="nxt(4)">Next &rarr;</button></div><div class="card hidden" id="s4"><h2>Secure Wallet</h2><p>Your money is safe in your DATATECH wallet</p><p class="dots">○ ○ ○ ●</p><button onclick="startApp()">Get Started &rarr;</button></div></div><div id="login" class="card hidden"><h2>Welcome Back</h2><p>Login to your DATATECH account</p><input value="07044102707"><input type="password" value="7075"><button class="g" onclick="location.reload()">Login</button><p>Don't have account? <a href="#" onclick="document.getElementById('reg').classList.remove('hidden');document.getElementById('login').classList.add('hidden');return false">Register Here</a></p></div><div id="reg" class="card hidden"><h2>Create Your Account</h2><input placeholder="First Name"><input placeholder="Last Name"><input placeholder="Phone"><input placeholder="Email"><input placeholder="Referral Code (Optional)"><input type="password" placeholder="Password"><input type="password" placeholder="Confirm Password"><button onclick="document.getElementById('reg').classList.add('hidden');document.getElementById('login').classList.remove('hidden')">Sign Up</button><p>Already have account? <a href="#" onclick="document.getElementById('reg').classList.add('hidden');document.getElementById('login').classList.remove('hidden');return false">Login Here</a></p></div><p style="text-align:center;font-size:12px;color:#888">If you see this page, index.html was not uploaded yet - upload index.html to see pictures. Backend still works.</p></div><script>function nxt(n){for(let i=1;i<=4;i++)document.getElementById('s'+i).classList.add('hidden');document.getElementById('s'+n).classList.remove('hidden')}function startApp(){document.getElementById('onb').classList.add('hidden');document.getElementById('login').classList.remove('hidden')}</script></body></html>`);
+    }
+  });
+});
+
+// ---------- Records API for YOUR design frontend (fixes 'Saved records unavailable') ----------
+// Frontend calls POST /actions {action:'records.list', args:{collection}} etc.
+// We store in memory on Render (same as wallet). For launch, this makes Add Money / Wallet / History save for real.
+let __records = {}; // {collection: {id: value}}
+let __idc = 1;
+function __list(col){ const c=__records[col]||{}; return Object.entries(c).map(([id,value])=>({id, value})); }
+app.post('/actions', (req,res)=>{
+  try{
+    const {action, args} = req.body||{};
+    const col = args?.collection || 'items';
+    if(!col) return res.json({ok:false, error:'no collection'});
+    if(!__records[col]) __records[col]={};
+    if(action==='records.list'){ return res.json({ok:true, records: __list(col)}); }
+    if(action==='records.get'){ const v=__records[col][args.id]; return res.json({ok:true, record: v?{id:args.id,value:v}:null}); }
+    if(action==='records.put' || action==='records.replace' || action==='records.create'){
+      const id = args.id || ('r'+(__idc++));
+      __records[col][id]=args.value; return res.json({ok:true, record:{id, value:args.value}});
+    }
+    if(action==='records.delete'){ delete __records[col][args.id]; return res.json({ok:true, deleted:true}); }
+    if(action==='records.collections'){ return res.json({ok:true, collections: Object.keys(__records).map(n=>({name:n, records: Object.keys(__records[n]||{}).length}))}); }
+    return res.json({ok:false, error:'unknown action '+action});
+  }catch(e){ return res.json({ok:false, error: String(e.message||e)}); }
+});
+app.get('/actions', (req,res)=>res.json({ok:true, msg:'records api ready'}));
+
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
