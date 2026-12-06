@@ -114,7 +114,7 @@ async function cheapBuy(type, network, phone, amount){
 }
 
 // ---------- Routes ----------
-app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
+app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73-clubkonnect-rest', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
@@ -131,34 +131,29 @@ app.post('/api/providers', (req,res)=>{
 });
 
 
-// GET buy-test for direct browser open (bypasses meta.ai fetch block): /api/buy-test?type=airtime&network=MTN&phone=07044102707&amount=50
-app.get('/api/buy-test', async (req,res)=>{
-  const type = req.query.type || 'airtime';
-  const network = req.query.network || 'MTN';
-  const phone = req.query.phone || '07044102707';
-  const amt = Number(req.query.amount)||50;
-  if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance', balance: wallet.balance });
-  const attempts = [];
-  for(const name of providerSettings.order){
-    let result;
-    if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
-    if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
-    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
-    if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
-    attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
-    if(result.ok){
-      wallet.balance -= amt;
-      const tx = { id:'tx'+Date.now(), date: new Date().toLocaleDateString('en-GB'), title: network+' '+type+' N'+amt, amount:-amt, kind:'debit', provider:name, ref: result.request_id||('AT'+Date.now()) };
-      history.unshift(tx);
-      return res.json({ success:true, message:'Success via '+name+'! N'+amt+' '+type+' to '+phone, provider:name, balance: wallet.balance, attempts, ref: tx.ref });
-    }
-  }
-  return res.json({ success:false, message:'All providers failed - money NOT debited', balance: wallet.balance, attempts });
+// GET real ClubKonnect Data plans + networks - frontend loads this, no hardcoded plans
+app.get('/api/clubkonnect/dataplans', async (req,res)=>{
+  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment - set CLUBKONNECT_USERID and CLUBKONNECT_API_KEY and restart' });
+  try{
+    const r = await fetch(CLUB_BASE + '/databundle/plans', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
+    const txt = await r.text().catch(()=> '');
+    let j = {};
+    try{ j = JSON.parse(txt); }catch(e){ return res.json({ success:false, message:'ClubKonnect returned non-JSON: '+txt.slice(0,200) }); }
+    return res.json(j);
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
+});
+app.get('/api/clubkonnect/datanetworks', async (req,res)=>{
+  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment' });
+  try{
+    const r = await fetch(CLUB_BASE + '/databundle/networks', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
+    const j = await r.json().catch(()=>({}));
+    return res.json(j);
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
-  const { type, network, phone, amount } = req.body||{};
+  const { type, network, phone, amount, dataplan, DataPlan } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
   const amt = Number(amount)||100;
   if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance. Top up first.' });
@@ -231,5 +226,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF). Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
