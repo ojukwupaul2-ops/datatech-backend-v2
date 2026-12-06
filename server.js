@@ -1,5 +1,5 @@
 // DATATECH VTU v73 - Permanent Wallet + Auto-Switch Server
-// Providers: 1. VTPass 2. ClubKonnect 3. CheapDataSales - SmePlug OFF
+// Providers: 1. VTPass (95-98%) 2. SmePlug (90-95%) 3. CheapDataSales (70-80%)
 // Paystack: Dedicated NUBAN (Permanent Account, Wema Bank) + Checkout + Verify
 // Wallet: Permanent, never expires. Refunds for failed orders.
 // Keys are NEVER in this file. They come from Render Environment only:
@@ -11,7 +11,6 @@ require('dotenv').config();
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
-app.use(express.static(__dirname));
 
 const PORT = process.env.PORT || 3000;
 
@@ -90,11 +89,8 @@ async function clubkonnectBuy(type, network, phone, amount){
       url = CLUB_BASE + '/orders/airtime';
       body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     } else {
-      // Real Data road from dashboard pictures: POST /v1/orders/databundle, body MobileNetwork, DataPlan (PRODUCT_CODE), MobileNumber, RequestID
-      url = CLUB_BASE + '/orders/databundle';
-      const dataPlan = (typeof arguments !== 'undefined' && arguments.length>4) ? arguments[4] : null;
-      // amount param doubles as DataPlan code when caller passes code (frontend sends dataplan)
-      body = { MobileNetwork: net, DataPlan: String(dataPlan || amount), MobileNumber: String(phone), RequestID: request_id };
+      url = CLUB_BASE + '/orders/data';
+      body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     }
     const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json', 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER }, body: JSON.stringify(body) });
     const txt = await r.text().catch(()=> '');
@@ -118,7 +114,7 @@ async function cheapBuy(type, network, phone, amount){
 }
 
 // ---------- Routes ----------
-app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
+app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73-clubkonnect-rest', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
@@ -135,15 +131,19 @@ app.post('/api/providers', (req,res)=>{
 });
 
 
-// GET real ClubKonnect Data plans + networks (from dashboard docs) - frontend loads this, no hardcoded plans
+// GET real ClubKonnect Data plans + networks - frontend loads this, no hardcoded plans
 app.get('/api/clubkonnect/dataplans', async (req,res)=>{
+  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment - set CLUBKONNECT_USERID and CLUBKONNECT_API_KEY and restart' });
   try{
     const r = await fetch(CLUB_BASE + '/databundle/plans', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
-    const j = await r.json().catch(()=>({}));
+    const txt = await r.text().catch(()=> '');
+    let j = {};
+    try{ j = JSON.parse(txt); }catch(e){ return res.json({ success:false, message:'ClubKonnect returned non-JSON: '+txt.slice(0,200) }); }
     return res.json(j);
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 app.get('/api/clubkonnect/datanetworks', async (req,res)=>{
+  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment' });
   try{
     const r = await fetch(CLUB_BASE + '/databundle/networks', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
     const j = await r.json().catch(()=>({}));
@@ -162,7 +162,7 @@ app.post('/api/buy', async (req,res)=>{
     let result;
     if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
     if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
-    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt, dataplan || DataPlan || amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
     if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
     if(result.ok){
@@ -226,64 +226,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>{
-  res.sendFile(__dirname + '/index.html', (err)=>{
-    if(err){
-      // Fallback - so it NEVER shows Not Found again, even if index.html was not uploaded
-      res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH VTU</title><style>body{font-family:system-ui;margin:0;background:#000;color:#fff}.wrap{max-width:500px;margin:0 auto;padding:16px}.top{display:flex;justify-content:space-between}.card{background:#111;border-radius:16px;padding:18px;margin:12px 0;text-align:center}input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333;background:#fff;color:#000}button{width:100%;padding:13px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-weight:700;margin-top:8px}button.g{background:#16a34a}.hidden{display:none}.dots{letter-spacing:6px;color:#2563eb}</style></head><body><div class="wrap"><div class="top"><b>DATATECH</b><span onclick="startApp()">Skip &rarr;</span></div><div id="onb"><div class="card" id="s1"><h2>Welcome to DATATECH VTU</h2><p>Buy Airtime & Data Fast - Cheap, Fast, Reliable</p><p class="dots">● ○ ○ ○</p><button onclick="nxt(2)">Next &rarr;</button></div><div class="card hidden" id="s2"><h2>Buy Airtime in Seconds</h2><p>MTN, GLO, Airtel, 9mobile - Instant Delivery</p><p class="dots">○ ● ○ ○</p><button onclick="nxt(3)">Next &rarr;</button></div><div class="card hidden" id="s3"><h2>Buy Data Bundles</h2><p>Cheap Data Bundles - Instant Delivery</p><p class="dots">○ ○ ● ○</p><button onclick="nxt(4)">Next &rarr;</button></div><div class="card hidden" id="s4"><h2>Secure Wallet</h2><p>Your money is safe in your DATATECH wallet</p><p class="dots">○ ○ ○ ●</p><button onclick="startApp()">Get Started &rarr;</button></div></div><div id="login" class="card hidden"><h2>Welcome Back</h2><p>Login to your DATATECH account</p><input value="07044102707"><input type="password" value="7075"><button class="g" onclick="location.reload()">Login</button><p>Don't have account? <a href="#" onclick="document.getElementById('reg').classList.remove('hidden');document.getElementById('login').classList.add('hidden');return false">Register Here</a></p></div><div id="reg" class="card hidden"><h2>Create Your Account</h2><input placeholder="First Name"><input placeholder="Last Name"><input placeholder="Phone"><input placeholder="Email"><input placeholder="Referral Code (Optional)"><input type="password" placeholder="Password"><input type="password" placeholder="Confirm Password"><button onclick="document.getElementById('reg').classList.add('hidden');document.getElementById('login').classList.remove('hidden')">Sign Up</button><p>Already have account? <a href="#" onclick="document.getElementById('reg').classList.add('hidden');document.getElementById('login').classList.remove('hidden');return false">Login Here</a></p></div><p style="text-align:center;font-size:12px;color:#888">If you see this page, index.html was not uploaded yet - upload index.html to see pictures. Backend still works.</p></div><script>function nxt(n){for(let i=1;i<=4;i++)document.getElementById('s'+i).classList.add('hidden');document.getElementById('s'+n).classList.remove('hidden')}function startApp(){document.getElementById('onb').classList.add('hidden');document.getElementById('login').classList.remove('hidden')}</script></body></html>`);
-    }
-  });
-});
-
-// ---------- Records API for YOUR design frontend (fixes 'Saved records unavailable') ----------
-// Frontend calls POST /actions {action:'records.list', args:{collection}} etc.
-// We store in memory on Render (same as wallet). For launch, this makes Add Money / Wallet / History save for real.
-let __records = {}; // {collection: {id: value}}
-let __idc = 1;
-function __list(col){ const c=__records[col]||{}; return Object.entries(c).map(([id,value])=>({id, value})); }
-app.post('/actions', (req,res)=>{
-  try{
-    const {action, args} = req.body||{};
-    const col = args?.collection || 'items';
-    if(!col) return res.json({ok:false, error:'no collection'});
-    if(!__records[col]) __records[col]={};
-    if(action==='records.list'){ return res.json({ok:true, records: __list(col)}); }
-    if(action==='records.get'){ const v=__records[col][args.id]; return res.json({ok:true, record: v?{id:args.id,value:v}:null}); }
-    if(action==='records.put' || action==='records.replace' || action==='records.create'){
-      const id = args.id || ('r'+(__idc++));
-      __records[col][id]=args.value; return res.json({ok:true, record:{id, value:args.value}});
-    }
-    if(action==='records.delete'){ delete __records[col][args.id]; return res.json({ok:true, deleted:true}); }
-    if(action==='records.collections'){ return res.json({ok:true, collections: Object.keys(__records).map(n=>({name:n, records: Object.keys(__records[n]||{}).length}))}); }
-    return res.json({ok:false, error:'unknown action '+action});
-  }catch(e){ return res.json({ok:false, error: String(e.message||e)}); }
-});
-app.get('/actions', (req,res)=>res.json({ok:true, msg:'records api ready'}));
-
-
-// ---------- Choice B: Paystack Initialize INSIDE app - gives 20-min account number ----------
-// Frontend Add Money button did not call Paystack. This endpoint does it.
-// Customer: POST /api/paystack/initialize {email, amount} -> returns {authorization_url, reference}
-// Customer pays on Paystack page -> chooses Bank Transfer -> Paystack shows temp account number expires in 20 mins -> transfer -> wallet credits via /api/paystack/verify/:ref
-app.post('/api/paystack/initialize', async (req,res)=>{
-  try{
-    if(!PAYSTACK_SEC) return res.json({success:false, message:'Paystack secret not set in Render Environment. Add PAYSTACK_SECRET_KEY.'});
-    const amount = Number(req.body?.amount||0);
-    const email = req.body?.email || wallet.email || 'ojukwupaul2@gmail.com';
-    if(!amount || amount<50) return res.json({success:false, message:'Enter amount N50 or more'});
-    const r = await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+PAYSTACK_SEC},body:JSON.stringify({email, amount: Math.round(amount*100), callback_url: (req.headers.origin||'')+'/fund-success', metadata:{phone: req.body?.phone||wallet.phone, purpose:'DATATECH wallet top-up'}})});
-    const j = await r.json();
-    if(!j.status) return res.json({success:false, message: j.message||'Paystack initialize failed', paystack:j});
-    return res.json({success:true, authorization_url: j.data.authorization_url, access_code: j.data.access_code, reference: j.data.reference, message:'Open authorization_url - on Paystack page choose Bank Transfer - you will see temp account number expires in 20 mins. Transfer within 20 mins.'});
-  }catch(e){ return res.json({success:false, message:String(e.message||e)}); }
-});
-// Simple Fund page INSIDE app - customer opens /fund, enters amount, taps Pay - gets Paystack page with 20-min account
-app.get('/fund', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH - Add Money</title><style>body{font-family:system-ui;margin:0;background:#000;color:#fff}.wrap{max-width:500px;margin:0 auto;padding:16px}.card{background:#111;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333}button{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;margin-top:8px}a{color:#4ade80}</style></head><body><div class="wrap"><h2>DATATECH - Add Money</h2><p>Paystack - Temp account number expires in 20 minutes. Transfer within 20 mins.</p><div class="card"><label>Amount (N)</label><input id="amt" type="number" value="500"><label>Phone</label><input id="ph" value="07044102707"><button onclick="pay()">Pay via Paystack - Get 20-min Account Number</button><p id="msg"></p></div><p><a href="/">Back to App</a></p></div><script>async function pay(){let amt=document.getElementById('amt').value;let ph=document.getElementById('ph').value;document.getElementById('msg').innerText='Contacting Paystack...';let r=await fetch('/api/paystack/initialize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(amt), phone:ph, email:'ojukwupaul2@gmail.com'})});let j=await r.json();if(!j.success){document.getElementById('msg').innerText=j.message;return}document.getElementById('msg').innerHTML='Opening Paystack... On Paystack page choose <b>Bank Transfer</b> - you will see temp account number expires in 20 mins. Transfer within 20 mins. Ref: '+j.reference;window.location.href=j.authorization_url}</script></body></html>`));
-app.get('/fund-success', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment Verifying</title></head><body style="font-family:system-ui;background:#000;color:#fff;text-align:center;padding:30px"><h2>Payment Received - Verifying...</h2><p>Ref: ${(req.query.reference||req.query.trxref||'')}</p><p>Wait 30 seconds, then check Wallet. If wallet has not updated, tap Support.</p><p><a href="/" style="color:#4ade80">Back to App</a></p><script>fetch('/api/paystack/verify/${(req.query.reference||req.query.trxref||'')}').then(r=>r.json()).then(j=>{document.body.innerHTML+='<p>'+JSON.stringify(j)+'</p>'}).catch(()=>{})</script></body></html>`));
-
-
-// ---------- I Have Transferred INSIDE app - Verify after transfer ----------
-// Customer transfers to temp account, comes back to app, taps I Have Transferred, enters Reference, wallet credits
-app.get('/verify', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH - I Have Transferred</title><style>body{font-family:system-ui;margin:0;background:#000;color:#fff}.wrap{max-width:500px;margin:0 auto;padding:16px}.card{background:#111;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333}button{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;margin-top:8px}a{color:#4ade80}</style></head><body><div class="wrap"><h2>DATATECH - I Have Transferred</h2><p>Transferred to temp account number? Enter Reference from Paystack page / Gmail / Bank alert, tap Verify - wallet credits.</p><div class="card"><label>Paystack Reference (starts with T...)</label><input id="ref" placeholder="e.g. T123456789"><button onclick="verify()">I Have Transferred - Verify & Credit Wallet</button><p id="msg"></p></div><p><a href="/">Back to App</a> | <a href="/fund">Add Money</a></p></div><script>async function verify(){let ref=document.getElementById('ref').value.trim();if(!ref){document.getElementById('msg').innerText='Enter Reference';return}document.getElementById('msg').innerText='Verifying...';let r=await fetch('/api/paystack/verify/'+encodeURIComponent(ref));let j=await r.json();document.getElementById('msg').innerHTML='<pre>'+JSON.stringify(j,null,2)+'</pre><p>Go back to App - check Wallet.</p>'}</script></body></html>`));
-
+app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
