@@ -231,7 +231,7 @@ app.get('/', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-
 <header><b>DATATECH VTU v73</b><br><span class="live">Real App - Render - ClubKonnect LIVE</span><br><span style="font-size:12px">VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF)</span></header>
 
 <!-- ONBOARDING -->
-<div id="screen-onboarding" class="card"><h2>Welcome to DATATECH VTU</h2><p>Buy Airtime in Seconds. Buy Data Bundles. Secure Wallet.</p><p class="muted">Automatic Delivery: ON - ClubKonnect will deliver instantly</p><button onclick="show('login')">Get Started</button><button class="sec" onclick="show('login')">Skip</button></div>
+<div id="screen-onboarding" class="card"><h2>Welcome to DATATECH VTU</h2><p>Buy Airtime in Seconds. Buy Data Bundles. Secure Wallet.</p><p class="muted">Automatic Delivery: ON - ClubKonnect will deliver instantly</p><button onclick="goLogin()" id="btnGetStarted">Get Started</button><button class="sec" onclick="goLogin()" id="btnSkip">Skip</button></div>
 
 <!-- LOGIN -->
 <div id="screen-login" class="card hidden"><h2>Welcome Back</h2><p class="muted">Login to your DATATECH account</p><label>Phone</label><input id="loginPhone" value="07044102707"><label>PIN</label><input id="loginPin" type="password" value="7075"><button onclick="doLogin()">Login</button><p id="loginMsg" class="muted"></p><p class="muted">Demo login: 07044102707 / 7075</p></div>
@@ -276,7 +276,14 @@ app.get('/', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-
 
 <script>
 let selectedPlan={code:'38',name:'MTN 110MB Daily Plan',amount:100};
-function show(id){['onboarding','login','home','buydata','buyairtime','addmoney','bills','cable','cash','history','support','admin'].forEach(s=>{let e=document.getElementById('screen-'+s);if(e)e.classList.add('hidden')});let t=document.getElementById('screen-'+id);if(t)t.classList.remove('hidden');if(id==='home'||id==='history')loadAll();}
+function show(id){try{
+  var all=['onboarding','login','home','buydata','buyairtime','addmoney','bills','cable','cash','history','support','admin'];
+  for(var i=0;i<all.length;i++){var e=document.getElementById('screen-'+all[i]);if(e)e.classList.add('hidden');}
+  var t=document.getElementById('screen-'+id);if(t)t.classList.remove('hidden');else{alert('Screen '+id+' not found');}
+  if(id==='home'||id==='history'){try{loadAll();}catch(e){}}
+}catch(e){alert('Show error: '+e.message);}}
+function goLogin(){show('login');}
+['onboarding','login','home','buydata','buyairtime','addmoney','bills','cable','cash','history','support','admin'].forEach(s=>{let e=document.getElementById('screen-'+s);if(e)e.classList.add('hidden')});let t=document.getElementById('screen-'+id);if(t)t.classList.remove('hidden');if(id==='home'||id==='history')loadAll();}
 function toggleDrop(id){let e=document.getElementById(id);e.classList.toggle('hidden')}
 function pick(inputId,val,listId){document.getElementById(inputId).value=val;document.getElementById(listId).classList.add('hidden');if(inputId==='provInput')document.getElementById('provSel').textContent='Selected: '+val;if(inputId==='catInput')document.getElementById('catSel').textContent='Selected: '+val;if(inputId==='amtInput')document.getElementById('amtSel').textContent='Selected: ₦'+val;if(inputId==='payInput')document.getElementById('paySel').textContent='Selected: '+val;}
 function doLogin(){let ph=document.getElementById('loginPhone').value;let pin=document.getElementById('loginPin').value;if(ph==='07044102707'&&pin==='7075'){show('home');loadAll();}else{document.getElementById('loginMsg').textContent='Wrong phone or PIN - use 07044102707 / 7075';}}
@@ -288,6 +295,6 @@ async function buyDataReal(){let m=document.getElementById('dataMsg');m.textCont
 async function buyAirtimeReal(){let m=document.getElementById('airMsg');m.textContent='Processing...';try{let r=await (await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'airtime',network:document.getElementById('airNet').value,phone:document.getElementById('airPhone').value,amount:Number(document.getElementById('airAmt').value)})})).json();m.className=r.success?'ok':'err';m.textContent=(r.success?'SUCCESS: ':'FAIL: ')+(r.message||JSON.stringify(r))+' | Balance: ₦'+(r.balance??'');loadAll();}catch(e){m.textContent='Failed - wake Render first.'}}
 function addMoney(){document.getElementById('addMsg').textContent='Add Money - Paystack Checkout - ₦'+document.getElementById('amtInput').value+' pending. Preview balance: ₦'+(500+Number(document.getElementById('amtInput').value))+'. Backend will verify before crediting.';}
 function simpleMsg(id,txt){document.getElementById(id).textContent=txt;}
-loadPlans();
-</script></body></html>`));
+try{loadPlans();}catch(e){} 
+<script>document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('btnGetStarted');if(b)b.addEventListener('click',function(){show('login');});var s=document.getElementById('btnSkip');if(s)s.addEventListener('click',function(){show('login');});});</script></script></body></html>`));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
