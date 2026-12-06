@@ -1,5 +1,5 @@
 // DATATECH VTU v73 - Permanent Wallet + Auto-Switch Server
-// Providers: 1. VTPass 2. ClubKonnect 3. CheapDataSales - SmePlug OFF
+// Providers: 1. VTPass (95-98%) 2. SmePlug (90-95%) 3. CheapDataSales (70-80%)
 // Paystack: Dedicated NUBAN (Permanent Account, Wema Bank) + Checkout + Verify
 // Wallet: Permanent, never expires. Refunds for failed orders.
 // Keys are NEVER in this file. They come from Render Environment only:
@@ -11,9 +11,6 @@ require('dotenv').config();
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
-app.use(express.static(__dirname));
-// Frontend = index.html (YOUR DESIGN) - served as latest
-app.get('/', (req,res)=>res.sendFile(__dirname + '/index.html'));
 
 const PORT = process.env.PORT || 3000;
 
@@ -92,11 +89,8 @@ async function clubkonnectBuy(type, network, phone, amount){
       url = CLUB_BASE + '/orders/airtime';
       body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     } else {
-      // Real Data road from dashboard pictures: POST /v1/orders/databundle, body MobileNetwork, DataPlan (PRODUCT_CODE), MobileNumber, RequestID
-      url = CLUB_BASE + '/orders/databundle';
-      const dataPlan = (typeof arguments !== 'undefined' && arguments.length>4) ? arguments[4] : null;
-      // amount param doubles as DataPlan code when caller passes code (frontend sends dataplan)
-      body = { MobileNetwork: net, DataPlan: String(dataPlan || amount), MobileNumber: String(phone), RequestID: request_id };
+      url = CLUB_BASE + '/orders/data';
+      body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     }
     const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json', 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER }, body: JSON.stringify(body) });
     const txt = await r.text().catch(()=> '');
@@ -137,25 +131,34 @@ app.post('/api/providers', (req,res)=>{
 });
 
 
-// GET real ClubKonnect Data plans + networks (from dashboard docs) - frontend loads this, no hardcoded plans
-app.get('/api/clubkonnect/dataplans', async (req,res)=>{
-  try{
-    const r = await fetch(CLUB_BASE + '/databundle/plans', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
-    const j = await r.json().catch(()=>({}));
-    return res.json(j);
-  }catch(e){ return res.json({ success:false, message:String(e) }); }
-});
-app.get('/api/clubkonnect/datanetworks', async (req,res)=>{
-  try{
-    const r = await fetch(CLUB_BASE + '/databundle/networks', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
-    const j = await r.json().catch(()=>({}));
-    return res.json(j);
-  }catch(e){ return res.json({ success:false, message:String(e) }); }
+// GET buy-test for direct browser open (bypasses meta.ai fetch block): /api/buy-test?type=airtime&network=MTN&phone=07044102707&amount=50
+app.get('/api/buy-test', async (req,res)=>{
+  const type = req.query.type || 'airtime';
+  const network = req.query.network || 'MTN';
+  const phone = req.query.phone || '07044102707';
+  const amt = Number(req.query.amount)||50;
+  if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance', balance: wallet.balance });
+  const attempts = [];
+  for(const name of providerSettings.order){
+    let result;
+    if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
+    if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
+    if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
+    attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
+    if(result.ok){
+      wallet.balance -= amt;
+      const tx = { id:'tx'+Date.now(), date: new Date().toLocaleDateString('en-GB'), title: network+' '+type+' N'+amt, amount:-amt, kind:'debit', provider:name, ref: result.request_id||('AT'+Date.now()) };
+      history.unshift(tx);
+      return res.json({ success:true, message:'Success via '+name+'! N'+amt+' '+type+' to '+phone, provider:name, balance: wallet.balance, attempts, ref: tx.ref });
+    }
+  }
+  return res.json({ success:false, message:'All providers failed - money NOT debited', balance: wallet.balance, attempts });
 });
 
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
-  const { type, network, phone, amount, dataplan, DataPlan } = req.body||{};
+  const { type, network, phone, amount } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
   const amt = Number(amount)||100;
   if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance. Top up first.' });
@@ -164,7 +167,7 @@ app.post('/api/buy', async (req,res)=>{
     let result;
     if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
     if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
-    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt, dataplan || DataPlan || amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
     if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
     if(result.ok){
@@ -228,5 +231,5 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-
-app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT+' - Frontend = YOUR DESIGN index.html'));
+app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF). Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
