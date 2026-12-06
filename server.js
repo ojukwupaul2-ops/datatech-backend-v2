@@ -260,4 +260,25 @@ app.post('/actions', (req,res)=>{
 });
 app.get('/actions', (req,res)=>res.json({ok:true, msg:'records api ready'}));
 
+
+// ---------- Choice B: Paystack Initialize INSIDE app - gives 20-min account number ----------
+// Frontend Add Money button did not call Paystack. This endpoint does it.
+// Customer: POST /api/paystack/initialize {email, amount} -> returns {authorization_url, reference}
+// Customer pays on Paystack page -> chooses Bank Transfer -> Paystack shows temp account number expires in 20 mins -> transfer -> wallet credits via /api/paystack/verify/:ref
+app.post('/api/paystack/initialize', async (req,res)=>{
+  try{
+    if(!PAYSTACK_SEC) return res.json({success:false, message:'Paystack secret not set in Render Environment. Add PAYSTACK_SECRET_KEY.'});
+    const amount = Number(req.body?.amount||0);
+    const email = req.body?.email || wallet.email || 'ojukwupaul2@gmail.com';
+    if(!amount || amount<50) return res.json({success:false, message:'Enter amount N50 or more'});
+    const r = await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+PAYSTACK_SEC},body:JSON.stringify({email, amount: Math.round(amount*100), callback_url: (req.headers.origin||'')+'/fund-success', metadata:{phone: req.body?.phone||wallet.phone, purpose:'DATATECH wallet top-up'}})});
+    const j = await r.json();
+    if(!j.status) return res.json({success:false, message: j.message||'Paystack initialize failed', paystack:j});
+    return res.json({success:true, authorization_url: j.data.authorization_url, access_code: j.data.access_code, reference: j.data.reference, message:'Open authorization_url - on Paystack page choose Bank Transfer - you will see temp account number expires in 20 mins. Transfer within 20 mins.'});
+  }catch(e){ return res.json({success:false, message:String(e.message||e)}); }
+});
+// Simple Fund page INSIDE app - customer opens /fund, enters amount, taps Pay - gets Paystack page with 20-min account
+app.get('/fund', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH - Add Money</title><style>body{font-family:system-ui;margin:0;background:#000;color:#fff}.wrap{max-width:500px;margin:0 auto;padding:16px}.card{background:#111;border-radius:16px;padding:18px;margin:12px 0}input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #333}button{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;margin-top:8px}a{color:#4ade80}</style></head><body><div class="wrap"><h2>DATATECH - Add Money</h2><p>Paystack - Temp account number expires in 20 minutes. Transfer within 20 mins.</p><div class="card"><label>Amount (N)</label><input id="amt" type="number" value="500"><label>Phone</label><input id="ph" value="07044102707"><button onclick="pay()">Pay via Paystack - Get 20-min Account Number</button><p id="msg"></p></div><p><a href="/">Back to App</a></p></div><script>async function pay(){let amt=document.getElementById('amt').value;let ph=document.getElementById('ph').value;document.getElementById('msg').innerText='Contacting Paystack...';let r=await fetch('/api/paystack/initialize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(amt), phone:ph, email:'ojukwupaul2@gmail.com'})});let j=await r.json();if(!j.success){document.getElementById('msg').innerText=j.message;return}document.getElementById('msg').innerHTML='Opening Paystack... On Paystack page choose <b>Bank Transfer</b> - you will see temp account number expires in 20 mins. Transfer within 20 mins. Ref: '+j.reference;window.location.href=j.authorization_url}</script></body></html>`));
+app.get('/fund-success', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment Verifying</title></head><body style="font-family:system-ui;background:#000;color:#fff;text-align:center;padding:30px"><h2>Payment Received - Verifying...</h2><p>Ref: ${(req.query.reference||req.query.trxref||'')}</p><p>Wait 30 seconds, then check Wallet. If wallet has not updated, tap Support.</p><p><a href="/" style="color:#4ade80">Back to App</a></p><script>fetch('/api/paystack/verify/${(req.query.reference||req.query.trxref||'')}').then(r=>r.json()).then(j=>{document.body.innerHTML+='<p>'+JSON.stringify(j)+'</p>'}).catch(()=>{})</script></body></html>`));
+
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
