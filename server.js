@@ -114,7 +114,7 @@ async function cheapBuy(type, network, phone, amount){
 }
 
 // ---------- Routes ----------
-app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73-clubkonnect-rest', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
+app.get('/health', (req,res)=>res.json({ status:'ok', version:'v73', providers: providerSettings, hasVtpass: !!VTPASS_KEY, hasSmeplug: !!SMEPLUG_KEY, hasCheap: !!CHEAP_KEY, hasClubKonnect: !!(CLUB_USER && CLUB_KEY), hasPaystack: !!PAYSTACK_SEC, permanentAccount }));
 app.get('/api/plans', (req,res)=>res.json({ vtpass_data: VTPASS_DATA, providers: providerSettings }));
 app.get('/api/wallet', (req,res)=>res.json({ wallet, history: history.slice(-50) }));
 app.get('/api/history', (req,res)=>res.json({ history }));
@@ -130,30 +130,9 @@ app.post('/api/providers', (req,res)=>{
   res.json({ success:true, providers: providerSettings });
 });
 
-
-// GET real ClubKonnect Data plans + networks - frontend loads this, no hardcoded plans
-app.get('/api/clubkonnect/dataplans', async (req,res)=>{
-  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment - set CLUBKONNECT_USERID and CLUBKONNECT_API_KEY and restart' });
-  try{
-    const r = await fetch(CLUB_BASE + '/databundle/plans', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
-    const txt = await r.text().catch(()=> '');
-    let j = {};
-    try{ j = JSON.parse(txt); }catch(e){ return res.json({ success:false, message:'ClubKonnect returned non-JSON: '+txt.slice(0,200) }); }
-    return res.json(j);
-  }catch(e){ return res.json({ success:false, message:String(e) }); }
-});
-app.get('/api/clubkonnect/datanetworks', async (req,res)=>{
-  if(!CLUB_USER || !CLUB_KEY) return res.json({ success:false, message:'ClubKonnect keys not set in Render Environment' });
-  try{
-    const r = await fetch(CLUB_BASE + '/databundle/networks', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
-    const j = await r.json().catch(()=>({}));
-    return res.json(j);
-  }catch(e){ return res.json({ success:false, message:String(e) }); }
-});
-
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
-  const { type, network, phone, amount, dataplan, DataPlan } = req.body||{};
+  const { type, network, phone, amount } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
   const amt = Number(amount)||100;
   if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance. Top up first.' });
