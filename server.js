@@ -1,5 +1,5 @@
 // DATATECH VTU v73 - Permanent Wallet + Auto-Switch Server
-// Providers: 1. VTPass (95-98%) 2. SmePlug (90-95%) 3. CheapDataSales (70-80%)
+// Providers: 1. VTPass 2. ClubKonnect 3. CheapDataSales - SmePlug OFF
 // Paystack: Dedicated NUBAN (Permanent Account, Wema Bank) + Checkout + Verify
 // Wallet: Permanent, never expires. Refunds for failed orders.
 // Keys are NEVER in this file. They come from Render Environment only:
@@ -89,8 +89,11 @@ async function clubkonnectBuy(type, network, phone, amount){
       url = CLUB_BASE + '/orders/airtime';
       body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
     } else {
-      url = CLUB_BASE + '/orders/data';
-      body = { MobileNetwork: net, Amount: String(amount), MobileNumber: String(phone), RequestID: request_id };
+      // Real Data road from dashboard pictures: POST /v1/orders/databundle, body MobileNetwork, DataPlan (PRODUCT_CODE), MobileNumber, RequestID
+      url = CLUB_BASE + '/orders/databundle';
+      const dataPlan = (typeof arguments !== 'undefined' && arguments.length>4) ? arguments[4] : null;
+      // amount param doubles as DataPlan code when caller passes code (frontend sends dataplan)
+      body = { MobileNetwork: net, DataPlan: String(dataPlan || amount), MobileNumber: String(phone), RequestID: request_id };
     }
     const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json', 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER }, body: JSON.stringify(body) });
     const txt = await r.text().catch(()=> '');
@@ -130,9 +133,26 @@ app.post('/api/providers', (req,res)=>{
   res.json({ success:true, providers: providerSettings });
 });
 
+
+// GET real ClubKonnect Data plans + networks (from dashboard docs) - frontend loads this, no hardcoded plans
+app.get('/api/clubkonnect/dataplans', async (req,res)=>{
+  try{
+    const r = await fetch(CLUB_BASE + '/databundle/plans', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
+    const j = await r.json().catch(()=>({}));
+    return res.json(j);
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
+});
+app.get('/api/clubkonnect/datanetworks', async (req,res)=>{
+  try{
+    const r = await fetch(CLUB_BASE + '/databundle/networks', { headers:{ 'Accept':'application/json', 'Authorization':'Bearer '+CLUB_KEY, 'X-User-ID': CLUB_USER } });
+    const j = await r.json().catch(()=>({}));
+    return res.json(j);
+  }catch(e){ return res.json({ success:false, message:String(e) }); }
+});
+
 // BUY with auto-switch: try in order, only debit if one succeeds. If all fail, NO debit.
 app.post('/api/buy', async (req,res)=>{
-  const { type, network, phone, amount } = req.body||{};
+  const { type, network, phone, amount, dataplan, DataPlan } = req.body||{};
   if(!phone) return res.json({ success:false, message:'Enter phone number' });
   const amt = Number(amount)||100;
   if(wallet.balance < amt) return res.json({ success:false, message:'Insufficient wallet balance. Top up first.' });
@@ -141,7 +161,7 @@ app.post('/api/buy', async (req,res)=>{
     let result;
     if(name==='VTPass') result = await vtpassBuy(type, network, phone, amt);
     if(name==='SmePlug') result = await smeplugBuy(type, network, phone, amt);
-    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt);
+    if(name==='ClubKonnect') result = await clubkonnectBuy(type, network, phone, amt, dataplan || DataPlan || amt);
     if(name==='CheapDataSales') result = await cheapBuy(type, network, phone, amt);
     attempts.push({ provider:name, ok: result.ok, reason: result.reason||'' });
     if(result.ok){
@@ -205,5 +225,7 @@ app.get('/api/paystack/verify/:ref', async (req,res)=>{
   }catch(e){ return res.json({ success:false, message:String(e) }); }
 });
 
-app.get('/', (req,res)=>res.send('<h1>DATATECH VTU v73 - Server Running</h1><p>Providers: VTPass -&gt; SmePlug -&gt; CheapDataSales. Permanent Wallet + Paystack Dedicated Account.</p><p>Use the v73 app frontend for onboarding, wallet, and Admin.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a> | <a href="/api/providers">/api/providers</a></p>'));
+app.get('/', (req,res)=>res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH VTU v73</title><style>body{font-family:system-ui;margin:0;background:#0f172a;color:#fff}header{background:#16a34a;padding:14px;text-align:center}header h1{margin:0;font-size:22px}.wrap{max-width:500px;margin:0 auto;padding:14px}.card{background:#fff;color:#111;border-radius:16px;padding:16px;margin:12px 0}input,select{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc;border-radius:10px;font-size:16px;color:#000;background:#fff}button{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-size:16px;font-weight:700;margin-top:8px}button.sec{background:#0f172a}.tabs{display:flex;gap:6px}.tabs button{background:#e5e7eb;color:#111;padding:10px}.tabs button.on{background:#16a34a;color:#fff}.muted{color:#555;font-size:13px}.ok{color:#15803d;font-weight:700}.err{color:#b91c1c;font-weight:700}.hidden{display:none}</style></head><body><header><h1>DATATECH VTU v73</h1><p>Real App - Render - ClubKonnect LIVE</p><p style="font-size:12px">VTPass -&gt; ClubKonnect -&gt; CheapDataSales (SmePlug OFF)</p></header><div class="wrap"><div id="loginCard" class="card"><h3>Login</h3><label>Phone</label><input id="loginPhone" value="07044102707"><label>PIN</label><input id="loginPin" type="password" value="7075"><button onclick="login()">Login</button><p class="muted">Demo login: 07044102707 / 7075. Real wallet is on Render.</p></div><div id="app" class="hidden"><div class="card"><div style="display:flex;justify-content:space-between"><span>Wallet - <b>Ugochukwu Ojukwu</b></span><b id="bal">...</b></div><div class="muted" id="health">Checking...</div></div><div class="tabs"><button id="tabAir" class="on" onclick="showTab('air')">Airtime</button><button id="tabData" onclick="showTab('data')">Data</button><button id="tabHist" onclick="showTab('hist')">History</button><button id="tabAdmin" onclick="showTab('admin')">Admin</button></div><div id="panelAir" class="card"><h3>Buy Airtime - Real</h3><label>Phone</label><input id="phone" value="07044102707"><label>Network</label><select id="network"><option>MTN</option><option>GLO</option><option>AIRTEL</option><option>9MOBILE</option></select><label>Amount (N)</label><input id="amount" type="number" value="50"><button onclick="buy('airtime')">Buy Airtime - Real via ClubKonnect</button></div><div id="panelData" class="card hidden"><h3>Buy Data - Real (Next Setup)</h3><label>Phone</label><input id="dphone" value="07044102707"><label>Network</label><select id="dnetwork"><option>MTN</option><option>GLO</option><option>AIRTEL</option><option>9MOBILE</option></select><label>Data Plan</label><select id="dplan"><option value="">Loading real ClubKonnect plans...</option></select><p class="muted" id="planInfo">Loading plans from ClubKonnect...</p><button onclick="buyData()">Buy Data - Real via ClubKonnect</button><p class="muted">Data uses same ClubKonnect REST road. First test with small 500MB only, check if it delivers. If ClubKonnect needs Plan ID, it will FAIL and money stays - screenshot the message.</p></div><div id="panelHist" class="card hidden"><h3>History</h3><div id="hist">Loading...</div><button onclick="loadAll()">Refresh</button></div><div id="panelAdmin" class="card hidden"><h3>Admin</h3><p class="muted">Providers: VTPass (no key, backup) -&gt; ClubKonnect (LIVE, main) -&gt; CheapDataSales (OFF). SmePlug OFF.</p><p class="muted">Paystack: Waiting for Dedicated NUBAN Enabled email. Do NOT tap Get Account yet.</p><p class="muted">VTPass: Waiting for Live keys, Ticket 212788.</p><p><a href="/health">/health</a> | <a href="/api/wallet">/api/wallet</a></p></div><p id="msg" class="muted">Wake Render first (free): open this link, wait 60s for app, then buy. Each Buy tap is real money.</p></div></div><script>function login(){let ph=document.getElementById('loginPhone').value;let pin=document.getElementById('loginPin').value;if(ph==='07044102707'&&pin==='7075'){document.getElementById('loginCard').classList.add('hidden');document.getElementById('app').classList.remove('hidden');loadAll();loadDataPlans();}else{alert('Wrong phone or PIN');}}function showTab(t){['air','data','hist','admin'].forEach(x=>{document.getElementById('panel'+(x==='air'?'Air':x==='data'?'Data':x==='hist'?'Hist':'Admin')).classList.add('hidden');document.getElementById('tab'+(x==='air'?'Air':x==='data'?'Data':x==='hist'?'Hist':'Admin')).classList.remove('on')});document.getElementById('panel'+(t==='air'?'Air':t==='data'?'Data':t==='hist'?'Hist':'Admin')).classList.remove('hidden');document.getElementById('tab'+(t==='air'?'Air':t==='data'?'Data':t==='hist'?'Hist':'Admin')).classList.add('on');}
+async function loadDataPlans(){try{let j=await (await fetch('/api/clubkonnect/dataplans')).json();let sel=document.getElementById('dplan');let networks=j.MOBILE_NETWORK||j.mobile_network||{};let opts=[];for(let net in networks){let arr=networks[net]||[];arr.forEach(prod=>{let arr2=prod.PRODUCT||prod.product||[];arr2.forEach(pr=>{let code=pr.PRODUCT_CODE||pr.PRODUCT_ID||'';let name=pr.PRODUCT_NAME||pr.PRODUCT||'';let amt=pr.PRODUCT_AMOUNT||pr.PRODUCT_PRICE||'';if(code) opts.push('<option value="'+code+'">'+net+' - '+name+' - N'+amt+' (Code '+code+')</option>');});});}if(opts.length){sel.innerHTML=opts.join('');document.getElementById('planInfo').textContent='Real plans from ClubKonnect - select one. DataPlan = PRODUCT_CODE.';}else{document.getElementById('planInfo').textContent='Could not load plans - showing raw: '+JSON.stringify(j).slice(0,300);}}catch(e){document.getElementById('planInfo').textContent='Failed to load plans - wake Render first.'}}
+async function loadAll(){try{let w=await (await fetch('/api/wallet')).json();document.getElementById('bal').textContent='N'+(w.balance??w.wallet?.balance??'');let h=await (await fetch('/api/history')).json();let list=h.history||h||[];document.getElementById('hist').innerHTML=list.slice(0,15).map(x=>'<div style="border-bottom:1px solid #eee;padding:6px 0"><b>'+(x.title||'')+'</b><br><span class="muted">'+(x.provider||'')+' | '+(x.amount||'')+'</span></div>').join('')||'No history';let he=await (await fetch('/health')).json();document.getElementById('health').textContent='Render: '+he.status+' v'+he.version+' | ClubKonnect: '+(he.hasClubKonnect?'YES':'NO');}catch(e){document.getElementById('health').textContent='Failed - wake Render by opening /health and waiting 60s.'}}async function buy(type){let msg=document.getElementById('msg');msg.textContent='Calling Render...';try{let r=await (await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,network:document.getElementById('network').value,phone:document.getElementById('phone').value,amount:Number(document.getElementById('amount').value)})})).json();msg.className=r.success?'ok':'err';msg.textContent=(r.success?'SUCCESS: ':'FAIL: ')+(r.message||JSON.stringify(r))+' | Balance: N'+(r.balance??'');loadAll();}catch(e){msg.className='err';msg.textContent='Failed - wake Render first.'}}async function buyData(){let msg=document.getElementById('msg');msg.textContent='Calling Render for Data...';try{let r=await (await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'data',network:document.getElementById('dnetwork').value,phone:document.getElementById('dphone').value,amount:0,dataplan:document.getElementById('dplan').value})})).json();msg.className=r.success?'ok':'err';msg.textContent=(r.success?'SUCCESS DATA: ':'FAIL DATA: ')+(r.message||JSON.stringify(r))+' | Balance: N'+(r.balance??'');loadAll();}catch(e){msg.className='err';msg.textContent='Failed - wake Render first.'}}</script></body></html>`));
 app.listen(PORT, ()=>console.log('DATATECH v73 server running on '+PORT));
