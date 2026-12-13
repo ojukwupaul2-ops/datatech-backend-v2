@@ -30,19 +30,36 @@ app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.bala
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
 
 // Paystack initialize - creates reference, frontend opens Paystack checkout / transfer
-app.post('/api/paystack/initialize', (req,res)=>{
-  const amount = Number(req.body.amount||req.body.customAmount||100);
-  const ref = 'T' + Date.now() + Math.floor(Math.random()*1000);
-  // Return everything frontend needs to show next screen - bank transfer details come from Paystack dashboard
-  // If PAYSTACK_BANK_ACCOUNT env is set, use it, else frontend will show reference + amount and allow I Have Transferred
-  res.json({status:true, success:true, data:{reference: ref, amount: amount*100, authorization_url:'', access_code:'', account_number: process.env.PAYSTACK_BANK_ACCOUNT||'', bank_name: process.env.PAYSTACK_BANK_NAME||'Paystack Transfer', account_name: 'DATATECH VTU'}, reference: ref, amount, authorization_url:'', account_number: process.env.PAYSTACK_BANK_ACCOUNT||'', bank_name: process.env.PAYSTACK_BANK_NAME||'Paystack Transfer', message:'Transfer within 20 minutes, then tap I Have Transferred'});
+app.post('/api/paystack/initialize', async (req,res)=>{
+  try{
+    const amount = Number(req.body.amount||req.body.customAmount||100);
+    const email = req.body.email || 'ojukwupaul2@gmail.com';
+    const ref = 'T' + Date.now() + Math.floor(Math.random()*1000);
+    // Find secret from any PAYSTACK_SECRET* env name
+    let secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
+    if(!secret){
+      for(const k of Object.keys(process.env)){ if(k.startsWith('PAYSTACK_SECR')||k.startsWith('PAYSTACK_SECRET')){ secret = process.env[k]; break; } }
+    }
+    if(!secret) return res.json({status:false, message:'Paystack secret not found in Render Environment'});
+    // Real Paystack initialize - this returns authorization_url frontend needs
+    const r = await fetch('https://api.paystack.co/transaction/initialize', {
+      method:'POST',
+      headers:{Authorization:'Bearer '+secret, 'Content-Type':'application/json'},
+      body: JSON.stringify({email, amount: amount*100, reference: ref})
+    });
+    const j = await r.json();
+    if(j && j.status && j.data && j.data.authorization_url){
+      return res.json({status:true, success:true, data:j.data, reference: ref, amount, authorization_url: j.data.authorization_url, access_code: j.data.access_code, message:'Open Paystack checkout'});
+    }
+    return res.json({status:false, message:'Paystack initialize failed: '+(j&&j.message||'unknown'), reference: ref});
+  }catch(e){ return res.json({status:false, message:'Initialize failed: '+e.message}); }
 });
 app.post('/api/paystack/verify', async (req,res)=>{
   try{
     const ref = String(req.body.reference||req.body.ref||'').trim();
     if(!ref) return res.json({status:false, message:'Enter Reference starting with T...'});
     if(db.usedRefs[ref]) return res.json({status:false, message:'This Reference already verified. Do not verify again.'});
-    const secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
+    let secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || ''; if(!secret){ for(const k of Object.keys(process.env)){ if(k.startsWith('PAYSTACK_SECR')){ secret = process.env[k]; break; } } }
     let amount = Number(req.body.amount||0);
     // Try real Paystack verify if secret exists
     if(secret && typeof fetch !== 'undefined'){
