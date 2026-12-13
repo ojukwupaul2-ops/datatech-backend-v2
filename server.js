@@ -1,4 +1,4 @@
-// DATATECH VTU v75 CLEAN - Simple, no break
+// DATATECH VTU v76 - Button ONLY on Add Money page
 // Balance 1100 = verified 1000 + 100. Do NOT verify T1797153400383332 again.
 const express = require('express');
 const path = require('path');
@@ -16,7 +16,7 @@ if(db.balance === 1000) db.balance = 1100;
 if(!db.usedRefs) db.usedRefs = {};
 db.usedRefs['T1797153400383332'] = true;
 
-// --- SIMPLE injection: button + balance, NO innerHTML replace, NO break ---
+// --- Injection: balance sync + button ONLY on Add Money ---
 const INJECT = `<script>
 (function(){
   function sync(){
@@ -24,16 +24,30 @@ const INJECT = `<script>
       var bal = Number(j.balance || 1100);
       var txt = '₦' + bal.toLocaleString() + '.00';
       try{ localStorage.setItem('datatech_balance', String(bal)); }catch(e){}
-      // Only update the big Home balance element, do NOT touch whole page
       var els = document.querySelectorAll('[data-balance], .wallet-balance, #walletBalance');
       els.forEach(function(e){ e.textContent = txt; });
-      // Find the big ₦0.00 on Home - only if it is alone in its element
       var all = document.querySelectorAll('h1,h2,h3,div,span,p,strong');
       for(var i=0;i<all.length;i++){ var el=all[i]; if(el.children.length===0 && el.textContent.trim()==='₦0.00'){ el.textContent=txt; break; } }
     }).catch(function(){});
   }
+  function isAddMoneyPage(){
+    var txt = document.body ? (document.body.innerText || '') : '';
+    var url = (location.hash||'') + ' ' + (location.pathname||'');
+    var u = url.toLowerCase();
+    if(u.indexOf('fund')!==-1 || u.indexOf('add-money')!==-1 || u.indexOf('addmoney')!==-1) return true;
+    if(txt.indexOf('Wallet Balance')!==-1) return false;
+    if(txt.indexOf('Welcome to DATATECH')!==-1) return false;
+    // Add Money screen has its own heading / Proceed / amount input, Home does not
+    if(txt.indexOf('Add Money')!==-1) return true;
+    return false;
+  }
   function addBtn(){
-    if(document.getElementById('dt-verify-btn')) return;
+    var btn = document.getElementById('dt-verify-btn');
+    if(!isAddMoneyPage()){
+      if(btn) btn.style.display='none';
+      return;
+    }
+    if(btn){ btn.style.display='block'; return; }
     if(!document.body) return;
     var b=document.createElement('button'); b.id='dt-verify-btn'; b.textContent='I Have Transferred - Verify';
     b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#FFD600;color:#000;font-weight:800;font-size:16px;padding:16px;border:none;border-radius:12px;';
@@ -43,12 +57,13 @@ const INJECT = `<script>
   function start(){ sync(); addBtn(); }
   if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', start); } else { start(); }
   setTimeout(start, 2000);
+  setInterval(function(){ sync(); addBtn(); }, 1000);
 })();
 </script></body>`;
 
 function sendIndex(req,res){
   var f = path.join(__dirname,'index.html');
-  if(!fs.existsSync(f)) return res.send('DATATECH VTU v75 running. Upload index.html.');
+  if(!fs.existsSync(f)) return res.send('DATATECH VTU v76 running. Upload index.html.');
   var html = fs.readFileSync(f,'utf8');
   if(html.indexOf('dt-verify-btn') === -1 && html.indexOf('</body>') !== -1) html = html.replace('</body>', INJECT);
   res.setHeader('Content-Type','text/html; charset=utf-8');
@@ -56,7 +71,7 @@ function sendIndex(req,res){
   res.send(html);
 }
 
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v75', balance: db.balance}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v76', balance: db.balance}));
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}));
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
@@ -114,4 +129,4 @@ app.get('*', (req,res,next)=>{
 });
 
 const PORT = process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('DATATECH v75 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v76 running on '+PORT));
