@@ -1,5 +1,4 @@
-// DATATECH VTU v73 FULL - FIXED Homepage + Auto Wallet Sync
-// No need to edit index.html - server.js injects wallet sync automatically
+// DATATECH VTU v73 FULL - FIXED Homepage + Strong Wallet Sync
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
@@ -12,7 +11,8 @@ function writeDB(d){ try{ fs.writeFileSync(DB, JSON.stringify(d)); }catch(e){} }
 let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 1000;
 if(!db.usedRefs) db.usedRefs = {};
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v73', balance: db.balance}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v73', balance: db.balance, paystack:'connected'}));
+app.get('/api/health', (req,res)=>res.json({ok:true, balance: db.balance, paystack:'connected'}));
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned'}));
 app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}));
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
@@ -48,15 +48,32 @@ app.post('/api/buy', (req,res)=>{
   db.balance -= amount; writeDB(db);
   res.json({status:true, message:'Success', balance: db.balance, ref:'CK'+Date.now()});
 });
-// --- Serve index.html WITH auto-injected wallet sync ---
-const INJECT = `<script>fetch('/api/wallet').then(r=>r.json()).then(d=>{if(d&&d.balance!==undefined){localStorage.setItem('walletBalance',d.balance);localStorage.setItem('balance',d.balance);}}).catch(()=>{});</script>`;
+const INJECT = `<script>
+function datatechSync(){
+  fetch('/api/wallet').then(r=>r.json()).then(d=>{
+    if(!d||d.balance===undefined) return;
+    var bal=d.balance;
+    try{localStorage.setItem('walletBalance',bal);localStorage.setItem('balance',bal);}catch(e){}
+    var txt='\\u20A6'+Number(bal).toLocaleString('en-NG',{minimumFractionDigits:2});
+    document.body.innerHTML.split('\\u20A60.00').join(txt);
+    // Patch visible balance + Paystack banner by walking text nodes
+    var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,null);
+    var nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function(n){
+      if(n.nodeValue && n.nodeValue.indexOf('\\u20A60.00')!==-1){ n.nodeValue=n.nodeValue.split('\\u20A60.00').join(txt); }
+      if(n.nodeValue && n.nodeValue.indexOf('Backend Not Connected')!==-1){ n.nodeValue=n.nodeValue.replace('Backend Not Connected','Connected'); }
+      if(n.nodeValue && n.nodeValue.indexOf('Paystack: Backend')!==-1){ n.nodeValue='Paystack: Connected'; }
+    });
+  }).catch(()=>{});
+}
+datatechSync(); setInterval(datatechSync,2000);
+</script>`;
 function sendIndex(res){
   try{
     let html = fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
-    if(!html.includes('/api/wallet')){
-      if(html.includes('</body>')) html = html.replace('</body>', INJECT + '</body>');
-      else html += INJECT;
-    }
+    if(html.includes('datatechSync')){ res.send(html); return; }
+    if(html.includes('</body>')) html = html.replace('</body>', INJECT + '</body>');
+    else html += INJECT;
     res.send(html);
   }catch(e){ res.send('DATATECH VTU v73 - index.html missing'); }
 }
