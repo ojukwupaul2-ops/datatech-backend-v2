@@ -86,6 +86,26 @@ app.get('/api/user', (req,res)=>res.json({status:true, user:{phone:'07044102707'
 app.get('/api/auth/me', (req,res)=>res.json({status:true, user:{phone:'07044102707', name:'Ugochukwu Ojukwu'}, balance: db.balance}));
 app.post('/api/records', (req,res)=>res.json({status:true, message:'saved'}));
 
+
+// --- Records aliases: frontend may call any of these names - return same success for all ---
+const recordsHandler = (req,res)=>res.json({status:true, success:true, records:[], data:[], history:[], transactions:[], balance: db.balance, wallet: db.balance});
+app.get('/records', recordsHandler);
+app.get('/api/records', recordsHandler);
+app.get('/api/saved-records', recordsHandler);
+app.get('/api/saved_records', recordsHandler);
+app.get('/api/wallet/records', recordsHandler);
+app.get('/api/wallet/history', recordsHandler);
+app.get('/api/purchases', recordsHandler);
+app.get('/api/orders', recordsHandler);
+app.get('/api/saved', recordsHandler);
+app.get('/api/user/records', recordsHandler);
+app.post('/api/records', (req,res)=>res.json({status:true, success:true}));
+app.post('/api/saved-records', (req,res)=>res.json({status:true, success:true}));
+// --- Bypass page: use this to fund when React frontend blocks Proceed ---
+app.get('/paytest', (req,res)=>{
+  res.send(`<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Pay Test</title></head><body style="font-family:sans-serif;padding:20px"><h2>DATATECH - Direct Paystack Test (Bypass)</h2><p>Backend balance: ${db.balance}</p><p>Amount: <input id="amt" value="100" type="number"></p><button onclick="pay()" style="padding:12px 20px;background:green;color:white;border:none;border-radius:8px">Proceed to Paystack</button><p id="out"></p><script>async function pay(){ const amt=document.getElementById('amt').value; document.getElementById('out').innerText='Loading...'; const r=await fetch('/api/paystack/initialize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(amt),email:'ojukwupaul2@gmail.com'})}); const j=await r.json(); document.getElementById('out').innerText=JSON.stringify(j); if(j.authorization_url||(j.data&&j.data.authorization_url)){ window.location.href=j.authorization_url||j.data.authorization_url; } }</script></body></html>`);
+});
+
 app.post('/api/buy', (req,res)=>{
   const amount = Number(req.body.amount||req.body.price||0);
   if(!amount) return res.json({status:false, message:'No amount'});
