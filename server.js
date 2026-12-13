@@ -3,13 +3,14 @@ const path=require('path');
 const fs=require('fs');
 const app=express();
 app.use(express.json());
-let db={balance:1000,used:{}};
+let db={balance:1100,used:{}};
 try{db=JSON.parse(fs.readFileSync(path.join(__dirname,'wallet.json'),'utf8'));}catch(e){}
-if(typeof db.balance!=='number')db.balance=1000;
+if(typeof db.balance!=='number')db.balance=1100;
 if(!db.used)db.used={};
+db.used['T1797153400383332']=1;
 function save(){try{fs.writeFileSync(path.join(__dirname,'wallet.json'),JSON.stringify(db));}catch(e){}}
 function sec(){let s=process.env.PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET||'';if(!s){for(const k of Object.keys(process.env)){if(k.indexOf('PAYSTACK_SECR')===0){s=process.env[k];break;}}}return s;}
-function rec(req,res){res.json({status:true,success:true,records:[],data:[],balance:db.balance});}
+function rec(req,res){res.json({status:true,success:true,records:[],data:[],history:[],transactions:[],balance:db.balance});}
 app.get('/health',(req,res)=>res.json({ok:true,balance:db.balance}));
 app.get('/api/wallet',(req,res)=>res.json({balance:db.balance,wallet:db.balance}));
 app.get('/api/records',rec);
@@ -61,6 +62,11 @@ app.get('/verify',(req,res)=>{
 function sendIdx(res){
   try{
     let h=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+    const INJ='<script>(function(){function sync(){fetch("/api/wallet").then(r=>r.json()).then(d=>{if(d.balance!==undefined){try{localStorage.setItem("walletBalance",d.balance);localStorage.setItem("balance",d.balance);}catch(e){}}}).catch(()=>{});}sync();setInterval(sync,3000);function addBtn(){if(document.getElementById("dt-verify-btn"))return;var b=document.createElement("button");b.id="dt-verify-btn";b.textContent="I Have Transferred - Verify";b.style.cssText="position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:9999;background:#facc15;color:#000;padding:12px 18px;border:none;border-radius:10px;font-weight:bold;box-shadow:0 4px 12px rgba(0,0,0,.3)";b.onclick=function(){var ref=prompt("Paste Reference starting with T...");if(!ref)return;fetch("/api/paystack/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reference:ref})}).then(r=>r.json()).then(j=>{alert(JSON.stringify(j));location.reload();}).catch(e=>alert(e.message));};document.body.appendChild(b);}setInterval(addBtn,2000);addBtn();})();</script>';
+    if(h.indexOf('dt-verify-btn')===-1){
+      if(h.indexOf('</body>')!==-1)h=h.replace('</body>',INJ+'</body>');
+      else h+=INJ;
+    }
     res.send(h);
   }catch(e){res.send('index missing');}
 }
