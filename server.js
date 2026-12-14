@@ -1,4 +1,4 @@
-// DATATECH VTU v93 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v94 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -19,7 +19,9 @@ db.usedRefs['T1797153400383332'] = true;
 let pgPool = null;
 try{ if(process.env.DATABASE_URL){ const { Pool } = require('pg'); pgPool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } }); console.log('Postgres connected'); } }catch(e){ console.log('Postgres not available, using file:', e.message); pgPool = null; }
 async function saveToPostgres(){ if(!pgPool) return; if(!db.balance || db.balance===0){ console.log('SKIP save 0 to Postgres - protecting true balance'); return; } try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3) ON CONFLICT (phone) DO UPDATE SET balance=EXCLUDED.balance, used_refs=EXCLUDED.used_refs', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); }catch(e){ console.log('Postgres save failed:', e.message); } }
-async function loadFromPostgres(){ if(!pgPool) return; try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); const r = await pgPool.query('SELECT balance, used_refs FROM datatech_wallet WHERE phone=$1', [PHONE]); if(r.rows && r.rows.length){ db.balance = Number(r.rows[0].balance); try{ db.usedRefs = JSON.parse(r.rows[0].used_refs||'{}'); }catch(e){} const _refsCount = Array.isArray(db.usedRefs) ? db.usedRefs.length : Object.keys(db.usedRefs||{}).length; if(db.balance===0 && _refsCount>=1){ db.balance = 1000; console.log('RECOVERED: Postgres had 0 but used_refs=', _refsCount, '-> restored true balance 1000 (1400 - 400 buy)'); await pgPool.query('UPDATE datatech_wallet SET balance=$1 WHERE phone=$2', [1000, PHONE]); } else { console.log('Loaded from Postgres, balance:', db.balance); } } else { if(db.balance && db.balance>0){ await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); } else { db.balance = 1000; await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, 1000, JSON.stringify(db.usedRefs)]); console.log('No Postgres row - set safe true balance 1000 (1400-400)'); } } }catch(e){ console.log('Postgres load failed:', e.message); } }
+async function loadFromPostgres(){ if(!pgPool) return; try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); const r = await pgPool.query('SELECT balance, used_refs FROM datatech_wallet WHERE phone=$1', [PHONE]); if(r.rows && r.rows.length){ db.balance = Number(r.rows[0].balance); try{ db.usedRefs = JSON.parse(r.rows[0].used_refs||'{}'); }catch(e){} const _refsCount = Array.isArray(db.usedRefs) ? db.usedRefs.length : Object.keys(db.usedRefs||{}).length; if(db.balance===0 && _refsCount>=1){ db.balance = 1000; console.log('RECOVERED: Postgres had 0 but used_refs=', _refsCount, '-> restored true balance 1000 (1400 - 400 buy)'); await pgPool.query('UPDATE datatech_wallet SET balance=$1 WHERE phone=$2', [1000, PHONE]); }
+      else if(db.balance===850 && !db.usedRefs['__refund_150_fake_airtime']){ db.balance = 1000; db.usedRefs['__refund_150_fake_airtime'] = {amount:150, reason:'Refund fake airtime DT-786825 (100) + DT-493784 (50) - never delivered', time: new Date().toISOString()}; await pgPool.query('UPDATE datatech_wallet SET balance=$1, used_refs=$2 WHERE phone=$3', [1000, JSON.stringify(db.usedRefs), PHONE]); console.log('REFUND: restored 850 -> 1000 for fake airtime ₦150 (inside Postgres load, no race)'); }
+      else { console.log('Loaded from Postgres, balance:', db.balance); } } else { if(db.balance && db.balance>0){ await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); } else { db.balance = 1000; await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, 1000, JSON.stringify(db.usedRefs)]); console.log('No Postgres row - set safe true balance 1000 (1400-400)'); } } }catch(e){ console.log('Postgres load failed:', e.message); } }
 function writeDB(d){ try{ fs.writeFileSync(DB, JSON.stringify(d)); }catch(e){} saveToPostgres(); }
 loadFromPostgres();
 let pendingRefs = {};
@@ -57,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v93 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v94 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -101,7 +103,7 @@ app.post('/api/paystack/webhook', express.raw({type: 'application/json'}), (req,
   }catch(e){ return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v93', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v94', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -201,4 +203,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
   }catch(e){ console.log('refund check error', e.message); }
 })();
 
-app.listen(PORT, ()=>console.log('DATATECH v93 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v94 running on '+PORT));
