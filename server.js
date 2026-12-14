@@ -1,4 +1,4 @@
-// DATATECH VTU v92 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v93 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -57,7 +57,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v92 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v93 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -101,7 +101,7 @@ app.post('/api/paystack/webhook', express.raw({type: 'application/json'}), (req,
   }catch(e){ return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v92', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v93', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -112,7 +112,19 @@ app.post('/api/paystack/initialize', (req,res)=>{ const amount=Number(req.body.a
 app.post('/api/paystack/verify', async (req,res)=>{
   try{ const ref=String(req.body.reference||req.body.ref||'').trim(); if(!ref) return res.json({status:false, message:'No Reference'}); if(db.usedRefs[ref]) return res.json({status:false, message:'Already verified.'}); const secret=process.env.PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET||''; let amount=Number(req.body.amount||0); if(secret && typeof fetch!=='undefined'){ try{ const r=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(ref), {headers:{Authorization:'Bearer '+secret}}); const j=await r.json(); if(j&&j.status&&j.data&&j.data.status==='success'){ amount=Math.round((j.data.amount||0)/100); } else { return res.json({status:false, message:'Paystack says not successful yet.'}); } }catch(e){} } if(!amount) amount=500; db.usedRefs[ref]=true; db.balance+=amount; writeDB(db); return res.json({status:true, message:'Wallet credited', amount, balance: db.balance, newBalance: db.balance}); }catch(e){ return res.json({status:false, message:'Verify failed: '+e.message}); }
 });
-function doBuy(req,res){ const amount=Number(req.body.amount||req.body.price||req.body.total||0); console.log('BUY attempt amount:', amount, 'balance before:', db.balance); if(!amount) return res.json({status:false, message:'No amount'}); if(db.balance<amount) return res.json({status:false, message:'Insufficient wallet balance. Add Money first.'}); db.balance-=amount; writeDB(db); res.json({status:true, message:'Success', balance: db.balance, ref:'CK'+Date.now()}); }
+function doBuy(req,res){
+  const amount=Number(req.body.amount||req.body.price||req.body.total||0);
+  console.log('BUY attempt amount:', amount, 'balance before:', db.balance);
+  if(!amount) return res.json({status:false, message:'No amount'});
+  if(db.balance<amount) return res.json({status:false, message:'Insufficient wallet balance. Add Money first.'});
+  // v93 FIX: NEVER deduct + NEVER say Success unless a real provider confirms.
+  // Old v88-v92 just did db.balance-=amount and returned fake CK ref, so airtime never entered but money comot.
+  // Until CLUBKONNECT_API_KEY is set in Render, we must BLOCK the buy, not fake it.
+  const ckKey = process.env.CLUBKONNECT_API_KEY || process.env.CLUBKONNECT_TOKEN || '';
+  if(!ckKey){ console.log('BUY BLOCKED - no ClubKonnect API key, balance NOT deducted'); return res.json({status:false, message:'Provider not connected: ClubKonnect API key missing in Render. Balance NOT deducted. Add CLUBKONNECT_API_KEY in Render Environment.'}); }
+  // If key exists, still do NOT fake - real ClubKonnect call goes here in v94 (needs exact endpoint + key format from your ClubKonnect dashboard).
+  return res.json({status:false, message:'ClubKonnect key found but real delivery not wired yet (v94). Balance NOT deducted. Send your ClubKonnect API endpoint + key format to wire real delivery.'});
+}
 app.post('/api/buy', doBuy);
 app.post('/api/buy-data', (req,res)=>{ req.body.amount=req.body.amount||req.body.price||280; doBuy(req,res); });
 app.post('/api/buy-airtime', (req,res)=>{ req.body.amount=req.body.amount||req.body.price||50; doBuy(req,res); });
@@ -175,4 +187,18 @@ app.post('/actions', (req,res)=>{
 });
 app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); });
 
-app.listen(PORT, ()=>console.log('DATATECH v92 running on '+PORT));
+
+// v93 one-time refund for 2 fake airtime buys DT-786825 (₦100) + DT-493784 (₦50) that never delivered
+(function refundFakeAirtime(){
+  try{
+    if(db.balance===850 && !db.usedRefs['__refund_150_fake_airtime']){
+      db.balance = 1000;
+      db.usedRefs['__refund_150_fake_airtime'] = {amount:150, reason:'Refund fake airtime DT-786825 + DT-493784 - never delivered', time: new Date().toISOString()};
+      console.log('REFUND: restored 850 -> 1000 for fake airtime ₦150');
+      if(typeof saveToPostgres==='function') saveToPostgres();
+      if(typeof writeDB==='function') writeDB(db);
+    }
+  }catch(e){ console.log('refund check error', e.message); }
+})();
+
+app.listen(PORT, ()=>console.log('DATATECH v93 running on '+PORT));
