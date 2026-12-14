@@ -1,4 +1,4 @@
-// DATATECH VTU v104 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v105 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v104 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v105 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -212,7 +212,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v104', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v105', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -440,7 +440,7 @@ async function getLivePlans(){
   if(__plansCache && Date.now()-__plansCacheAt < 10*60*1000) return __plansCache;
   const {ckUser, ckKey} = getCKCreds();
   __plansDiag={lastTry:new Date().toISOString(), status:'no-creds', sample:'ckUser present='+(!!ckUser)+' ckKey present='+(!!ckKey)};
-  if(!ckUser) { console.log('V104 PLANS BLOCKED - no ClubKonnect UserID in env'); return null; }
+  if(!ckUser) { console.log('V105 PLANS BLOCKED - no ClubKonnect UserID in env'); return null; }
   const urls=[
     'https://www.nellobytesystems.com/APIDatabundlePlansV3.asp?UserID='+encodeURIComponent(ckUser)+'&APIKey='+encodeURIComponent(ckKey),
     'https://www.nellobytesystems.com/APIDatabundlePlansV3.asp?UserID='+encodeURIComponent(ckUser),
@@ -448,40 +448,60 @@ async function getLivePlans(){
   ];
   for(const url of urls){
     try{
-      console.log('V104 PLANS TRY', url.split('?')[0].split('/').pop(), 'UserID len', ckUser.length);
+      console.log('V105 PLANS TRY', url.split('?')[0].split('/').pop(), 'UserID len', ckUser.length);
       const r=await fetch(url);
       const txt=await r.text();
-      console.log('V104 PLANS HTTP', r.status, 'body chars', txt.length, txt.slice(0,300));
+      console.log('V105 PLANS HTTP', r.status, 'body chars', txt.length, txt.slice(0,300));
       let j=null; try{ j=JSON.parse(txt); }catch(e){ __plansDiag={lastTry:new Date().toISOString(), status:'not-json http='+r.status, sample:txt.slice(0,200)}; continue; }
       const netName={ '01':'MTN','02':'GLO','03':'9MOBILE','04':'AIRTEL','MTN':'MTN','GLO':'GLO','AIRTEL':'AIRTEL','9MOBILE':'9MOBILE','ETISALAT':'9MOBILE' };
       const src = j.MOBILE_NETWORK || j.mobile_network || j.networks || j.MOBILE_NETWORKS || null;
       if(!src || typeof src!=='object'){ __plansDiag={lastTry:new Date().toISOString(), status:'no MOBILE_NETWORK keys='+Object.keys(j||{}).join(','), sample:JSON.stringify(j).slice(0,300)}; continue; }
       const out={ MOBILE_NETWORK:{} };
       let total=0;
+      // v105: ClubKonnect V3 nests plans: Network -> DATA_TYPE -> PRODUCT, or Network -> PRODUCT.
+      // Walk ANY nesting and collect every PRODUCT array, keeping parent type as DATA_TYPE.
+      function collect(node, parentType, acc){
+        if(!node) return;
+        if(Array.isArray(node)){
+          for(const it of node){
+            if(it && typeof it==='object' && (it.PRODUCT_NAME||it.name) && (it.PRODUCT_CODE||it.code)){
+              acc.push(it);
+            } else collect(it, parentType, acc);
+          }
+          return;
+        }
+        if(typeof node==='object'){
+          for(const [k,v] of Object.entries(node)){
+            if(k==='PRODUCT' && Array.isArray(v)){ for(const p of v) acc.push({__parentType: parentType, ...p}); continue; }
+            if((k==='products'||k==='PRODUCTS') && Array.isArray(v)){ for(const p of v) acc.push({__parentType: parentType, ...p}); continue; }
+            // A key like SME / GIFTING / AWOOF / DATA SHARE is the plan type for its children
+            const up=String(k).toUpperCase();
+            const nextType = (up.includes('GIFT')||up.includes('SME')||up.includes('AWOOF')||up.includes('SHARE')||up.includes('CORPORATE')) ? up : parentType;
+            collect(v, nextType, acc);
+          }
+        }
+      }
       for(const [k,v] of Object.entries(src)){
         if(!v || typeof v!=='object') continue;
         const name = netName[String(k).toUpperCase()] || String(k);
-        let prods=[];
-        if(Array.isArray(v)) prods=v;
-        else if(Array.isArray(v.PRODUCT)) prods=v.PRODUCT;
-        else if(Array.isArray(v.products)) prods=v.products;
-        else if(Array.isArray(v.PRODUCTS)) prods=v.PRODUCTS;
-        else continue;
-        // Normalise DATA_TYPE so frontend ka() can categorise GIFTING/SME/AWOOF/SHARE
-        prods = prods.map(p=>{
-          if(!p || typeof p!=='object') return p;
-          const dt = p.DATA_TYPE || p.dataType || p.DATA_TYPE_NAME || p.PLAN_TYPE || p.TYPE || p.CATEGORY || '';
-          return {...p, DATA_TYPE: dt || p.DATA_TYPE || '', PRODUCT_NAME: p.PRODUCT_NAME||p.name||'', PRODUCT_CODE: p.PRODUCT_CODE||p.code||'', PRODUCT_AMOUNT: p.PRODUCT_AMOUNT ?? p.amount ?? 0};
-        }).filter(p=>p.PRODUCT_NAME && p.PRODUCT_CODE && Number(p.PRODUCT_AMOUNT)>0);
+        // If top key itself is a network name / code, use it. If top key is a type, treat as Other network grouping - still collect.
+        const acc=[]; collect(v, '', acc);
+        const prods = acc.map(p=>{
+          const dt = p.DATA_TYPE || p.dataType || p.DATA_TYPE_NAME || p.PLAN_TYPE || p.TYPE || p.CATEGORY || p.__parentType || '';
+          return {...p, DATA_TYPE: dt, PRODUCT_NAME: p.PRODUCT_NAME||p.name||'', PRODUCT_CODE: String(p.PRODUCT_CODE||p.code||''), PRODUCT_AMOUNT: Number(p.PRODUCT_AMOUNT ?? p.amount ?? 0)};
+        }).filter(p=>p.PRODUCT_NAME && p.PRODUCT_CODE && p.PRODUCT_AMOUNT>0);
         total += prods.length;
-        if(prods.length) out.MOBILE_NETWORK[name]=[{ PRODUCT: prods }];
+        if(prods.length){
+          if(!out.MOBILE_NETWORK[name]) out.MOBILE_NETWORK[name]=[];
+          out.MOBILE_NETWORK[name].push({ PRODUCT: prods });
+        }
       }
       if(!total){ __plansDiag={lastTry:new Date().toISOString(), status:'0 products parsed', sample:JSON.stringify(j).slice(0,300)}; continue; }
       __plansDiag={lastTry:new Date().toISOString(), status:'OK total='+total, sample:Object.keys(out.MOBILE_NETWORK).join(',')};
       __plansCache=out; __plansCacheAt=Date.now();
-      console.log('V104 LIVE PLANS loaded total', total, Object.keys(out.MOBILE_NETWORK).join(','));
+      console.log('V105 LIVE PLANS loaded total', total, Object.keys(out.MOBILE_NETWORK).join(','));
       return out;
-    }catch(e){ console.log('V104 PLANS ERROR', e.message); __plansDiag={lastTry:new Date().toISOString(), status:'fetch error '+e.message, sample:''}; }
+    }catch(e){ console.log('V105 PLANS ERROR', e.message); __plansDiag={lastTry:new Date().toISOString(), status:'fetch error '+e.message, sample:''}; }
   }
   return null;
 }
@@ -489,7 +509,7 @@ async function getLivePlans(){
 app.get('/api/clubkonnect/dataplans', async (req,res)=>{
   __plansCache=null; __plansCacheAt=0; // force fresh on manual reload
   const live = await getLivePlans();
-  if(!live) return res.json({ok:false, diag:__plansDiag, hint:'Check Render log for V104 PLANS TRY / HTTP lines. If no-creds, add CLUBKONNECT_U / CLUBKONNECT_A in Render Environment.'});
+  if(!live) return res.json({ok:false, diag:__plansDiag, hint:'Check Render log for V105 PLANS TRY / HTTP lines. If no-creds, add CLUBKONNECT_U / CLUBKONNECT_A in Render Environment.'});
   let total=0; for(const v of Object.values(live.MOBILE_NETWORK)) total += (v[0]?.PRODUCT||[]).length;
   return res.json({ok:true, total, diag:__plansDiag, MOBILE_NETWORK: live.MOBILE_NETWORK});
 });
@@ -513,7 +533,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v104', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v105', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -579,4 +599,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v104 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v105 running on '+PORT));
