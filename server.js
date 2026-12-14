@@ -1,4 +1,4 @@
-// DATATECH VTU v98 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v99 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v98 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v99 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -117,7 +117,19 @@ app.post('/api/paystack/webhook', (req, res) => {
   }catch(e){ console.log('WEBHOOK error:', e.message); return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v98', balance: db.balance, permanent_db: !!pgPool}));
+// ---- v99: one-time refund for DT-858038 (ClubKonnect Refunded 6722906710) ----
+app.get('/api/refund-858038', (req,res)=>{
+  try{
+    if(!db.refundedOrders) db.refundedOrders=[];
+    if(db.refundedOrders.includes('DT-858038')) return res.json({status:true, message:'Already refunded before', balance: db.balance});
+    db.refundedOrders.push('DT-858038');
+    db.balance = Number(db.balance||0) + 412;
+    writeDB(db);
+    console.log('V99 REFUND DT-858038: +412 new balance', db.balance);
+    return res.json({status:true, message:'Refunded 412 for DT-858038 - ClubKonnect Refunded', balance: db.balance});
+  }catch(e){ return res.json({status:false, message: e.message}); }
+});
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v99', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -259,7 +271,7 @@ async function callClubKonnectAirtime(phone, netRaw, amount){
       const st=String(qj.status||qj.orderstatus||'').toUpperCase();
       lastMsg=qj.remark||qj.status||'';
       if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')) return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
-      if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')) break;
+      if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')||st.includes('REFUND')) break;
     }
     return {ok:false, message:'ClubKonnect still processing / not confirmed: '+lastMsg+'. Check *556# - if airtime enter, tell me RequestID '+requestId+'.'};
   }catch(e){ return {ok:false, message:'ClubKonnect call failed: '+e.message}; }
@@ -292,8 +304,8 @@ async function callClubKonnectData(phone, netRaw, dataPlan){
     const st1=String(j1.status||'').toUpperCase();
     if(!orderId && String(j1.statuscode||'')!=='100' && !st1.includes('RECEIVED')) return {ok:false, message:'ClubKonnect DATA rejected: '+(j1.status||j1.remark||JSON.stringify(j1).slice(0,200))};
     let lastMsg='';
-    for(let i=0;i<5;i++){
-      await new Promise(r=>setTimeout(r,4000));
+    for(let i=0;i<10;i++){
+      await new Promise(r=>setTimeout(r,6000));
       const qq=new URLSearchParams({UserID:ckUser, APIKey:ckKey, RequestID:requestId});
       if(orderId) qq.set('OrderID', String(orderId));
       const qr=await fetch('https://www.nellobytesystems.com/APIQueryV1.asp?'+qq.toString());
@@ -302,7 +314,7 @@ async function callClubKonnectData(phone, netRaw, dataPlan){
       const st=String(qj.status||qj.orderstatus||'').toUpperCase();
       lastMsg=qj.remark||qj.status||'';
       if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')) return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
-      if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')) break;
+      if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')||st.includes('REFUND')) break;
     }
     return {ok:false, message:'ClubKonnect DATA still processing / not confirmed: '+lastMsg+'. Check data balance - if data enter, tell me RequestID '+requestId+'.'};
   }catch(e){ return {ok:false, message:'ClubKonnect DATA call failed: '+e.message}; }
@@ -384,4 +396,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v98 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v99 running on '+PORT));
