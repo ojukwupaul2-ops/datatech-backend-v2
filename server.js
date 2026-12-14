@@ -1,6 +1,8 @@
-// DATATECH VTU v84 - TYPE A + REAL Paystack Dedicated Account, NO fake number
+// DATATECH VTU v85 - TYPE A + REAL Paystack Dedicated Account, NO fake number
 // Balance 1100. Do NOT verify T1797153400383332 again.
 const express = require('express');
+const crypto = require('crypto');
+let pendingRefs = {}; // reference -> {amount, time} for auto webhook credit
 const path = require('path');
 const fs = require('fs');
 const app = express();
@@ -44,12 +46,12 @@ const INJECT = `<script>
       return;
     } var old=document.getElementById('dt-bank-box'); if(old) old.remove(); var box=document.createElement('div'); box.id='dt-bank-box'; box.style.cssText='margin:12px 0;padding:16px;background:#FFF3CD;border:2px solid #FFD600;border-radius:12px;'; box.innerHTML='<h3 style="margin:0 0 8px;">Transfer to this account - Expires in <span id="dt-countdown">20:00</span></h3>'+'<p style="margin:4px 0;">Bank: <b>'+data.bank+'</b></p>'+'<p style="margin:4px 0;">Account Number: <b style="font-size:20px;">'+data.account_number+'</b></p>'+'<p style="margin:4px 0;">Account Name: <b>'+data.account_name+'</b></p>'+'<p style="margin:4px 0;">Amount: <b>'+fmt(data.amount)+'</b></p>'+'<p style="margin:4px 0;">Reference: <b id="dt-temp-ref">'+data.reference+'</b></p>'+'<p style="margin:4px 0;color:#0A7A00;">REAL Paystack account - bank go find this name.</p>'+'<button id="dt-box-verify" style="width:100%;padding:14px;background:#FFD600;border:none;border-radius:10px;font-weight:800;font-size:16px;">I Have Transferred - Verify</button>'; var proceeds=Array.prototype.slice.call(document.querySelectorAll('button')); var pBtn=null; for(var i=0;i<proceeds.length;i++){ if(proceeds[i].textContent.indexOf('Proceed to Add Money')!==-1){ pBtn=proceeds[i]; break; } } if(pBtn && pBtn.parentNode){ pBtn.parentNode.insertBefore(box, pBtn.nextSibling); } else { document.body.appendChild(box); } box.scrollIntoView({behavior:'smooth', block:'center'}); document.getElementById('dt-box-verify').onclick=function(){ verifyFlow(); }; var left=20*60; var timer=setInterval(function(){ left--; if(left<=0){ clearInterval(timer); var cd=document.getElementById('dt-countdown'); if(cd) cd.textContent='EXPIRED - Tap Proceed again for new account'; return; } var mm=Math.floor(left/60); var ss=left%60; var cd2=document.getElementById('dt-countdown'); if(cd2) cd2.textContent=(mm<10?'0'+mm:mm)+':'+(ss<10?'0'+ss:ss); },1000); }
   function blockProceed(){ document.addEventListener('click', function(e){ var t=e.target; if(!t||!t.textContent) return; if(t.textContent.indexOf('Proceed to Add Money')===-1) return; if(!isAddMoneyPage()) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); var amt=getSelectedAmount(); if(!amt||amt<50){ alert('Enter amount first, minimum ₦50'); return; } fetch('/api/bank-transfer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:amt})}).then(function(r){ return r.json(); }).then(function(j){ if(!j.status){ alert(j.message||'Could not get REAL account. Check Render PAYSTACK_SECRET_KEY + Paystack Dedicated NUBAN enabled.'); return; } showBankBox(j); }).catch(function(){ alert('Could not get account number, try again'); }); return false; }, true); }
-  function start(){ sync(); addBtn(); blockProceed(); }
+  function start(){ sync(); addBtn(); blockProceed(); var lastBal=SERVER_BAL; setInterval(function(){ fetch('/api/wallet').then(function(r){return r.json();}).then(function(j){ var nb=Number(j.balance||0); if(nb>lastBal){ var box=document.getElementById('dt-bank-box'); if(box) box.style.display='none'; alert('Payment received! Wallet credited automatically. New Balance: '+fmt(nb)); } lastBal=nb; SERVER_BAL=nb; fixBalanceText(); }).catch(function(){}); }, 3000); }
   if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', start); } else { start(); }
   setTimeout(start, 2000); setInterval(function(){ sync(); addBtn(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v84 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦1,100.00'); if(html.indexOf('dt-verify-btn')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v85 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦1,100.00'); if(html.indexOf('dt-verify-btn')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -80,6 +82,7 @@ app.post('/api/bank-transfer', async (req,res)=>{
       var ri = await fetch('https://api.paystack.co/transaction/initialize', {method:'POST', headers:{Authorization:'Bearer '+secret, 'Content-Type':'application/json'}, body: JSON.stringify({email: email, amount: amt*100, reference: 'T'+Date.now(), channels: ['card','bank_transfer','ussd','bank']})});
       var ji = await ri.json();
       if(ji && ji.status && ji.data && ji.data.authorization_url){
+        pendingRefs[ji.data.reference] = {amount: amt, time: Date.now()};
         return res.json({status:true, bank:'Paystack Checkout', account_number:'', account_name:'Paystack Checkout - Bank Transfer', amount: amt, reference: ji.data.reference, checkout_url: ji.data.authorization_url, expires_in_seconds: 1200, real: true, use_checkout: true, note:'Dedicated NUBAN not enabled for your business. Use Paystack Checkout - inside am, choose Bank Transfer, Paystack go show REAL account number wey bank go find.'});
       }
     }catch(e){}
@@ -87,7 +90,34 @@ app.post('/api/bank-transfer', async (req,res)=>{
   }catch(e){ return res.json({status:false, message:'Could not create real account: '+e.message}); }
 });
 app.get('/api/bank-transfer', (req,res)=>res.json({status:true, message:'Use POST with amount'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v84', balance: db.balance}));
+// ===== PAYSTACK WEBHOOK - AUTOMATIC CREDIT, NO MANUAL REFERENCE =====
+app.post('/api/paystack/webhook', express.raw({type: 'application/json'}), (req, res) => {
+  try{
+    const secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
+    // Verify Paystack signature
+    if(secret){
+      const hash = crypto.createHmac('sha512', secret).update(req.body).digest('hex');
+      if(hash !== req.headers['x-paystack-signature']){ return res.status(401).send('Invalid signature'); }
+    }
+    let event = null; try{ event = JSON.parse(req.body.toString()); }catch(e){ return res.status(400).send('Bad JSON'); }
+    // Only credit on successful charge
+    if(event && event.event === 'charge.success' && event.data && event.data.status === 'success'){
+      const ref = String(event.data.reference || '');
+      const amount = Math.round((event.data.amount || 0) / 100);
+      if(ref && amount > 0 && !db.usedRefs[ref]){
+        db.usedRefs[ref] = true;
+        db.balance += amount;
+        writeDB(db);
+        console.log('WEBHOOK AUTO-CREDIT:', ref, amount, 'new balance:', db.balance);
+      } else {
+        console.log('WEBHOOK IGNORED (already credited or no amount):', ref);
+      }
+    }
+    return res.status(200).send('OK');
+  }catch(e){ console.log('Webhook error:', e.message); return res.status(200).send('OK'); }
+});
+app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live. Set this URL in Paystack Dashboard.', url:'/api/paystack/webhook'}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v85', balance: db.balance}));
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}));
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
@@ -107,4 +137,4 @@ app.get('/', sendIndex); app.get('/fund', sendIndex); app.get('/index.html', sen
 app.use(express.static(path.join(__dirname)));
 app.get('*', (req,res,next)=>{ if(req.path.startsWith('/api/')||req.path==='/health') return next(); return sendIndex(req,res); });
 const PORT = process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('DATATECH v84 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v85 running on '+PORT));
