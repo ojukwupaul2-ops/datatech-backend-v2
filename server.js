@@ -1,4 +1,4 @@
-// DATATECH VTU v88 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v89 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -18,8 +18,8 @@ if(!db.usedRefs) db.usedRefs = {};
 db.usedRefs['T1797153400383332'] = true;
 let pgPool = null;
 try{ if(process.env.DATABASE_URL){ const { Pool } = require('pg'); pgPool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } }); console.log('Postgres connected'); } }catch(e){ console.log('Postgres not available, using file:', e.message); pgPool = null; }
-async function saveToPostgres(){ if(!pgPool) return; try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3) ON CONFLICT (phone) DO UPDATE SET balance=EXCLUDED.balance, used_refs=EXCLUDED.used_refs', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); }catch(e){ console.log('Postgres save failed:', e.message); } }
-async function loadFromPostgres(){ if(!pgPool) return; try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); const r = await pgPool.query('SELECT balance, used_refs FROM datatech_wallet WHERE phone=$1', [PHONE]); if(r.rows && r.rows.length){ db.balance = Number(r.rows[0].balance); try{ db.usedRefs = JSON.parse(r.rows[0].used_refs||'{}'); }catch(e){} console.log('Loaded from Postgres, balance:', db.balance); } else { await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); } }catch(e){ console.log('Postgres load failed:', e.message); } }
+async function saveToPostgres(){ if(!pgPool) return; if(!db.balance || db.balance===0){ console.log('SKIP save 0 to Postgres - protecting true balance'); return; } try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3) ON CONFLICT (phone) DO UPDATE SET balance=EXCLUDED.balance, used_refs=EXCLUDED.used_refs', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); }catch(e){ console.log('Postgres save failed:', e.message); } }
+async function loadFromPostgres(){ if(!pgPool) return; try{ await pgPool.query('CREATE TABLE IF NOT EXISTS datatech_wallet (phone TEXT PRIMARY KEY, balance INTEGER, used_refs TEXT)'); const r = await pgPool.query('SELECT balance, used_refs FROM datatech_wallet WHERE phone=$1', [PHONE]); if(r.rows && r.rows.length){ db.balance = Number(r.rows[0].balance); try{ db.usedRefs = JSON.parse(r.rows[0].used_refs||'{}'); }catch(e){} console.log('Loaded from Postgres, balance:', db.balance); } else { if(db.balance && db.balance>0){ await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, db.balance, JSON.stringify(db.usedRefs)]); } else { db.balance = 1000; await pgPool.query('INSERT INTO datatech_wallet (phone, balance, used_refs) VALUES ($1,$2,$3)', [PHONE, 1000, JSON.stringify(db.usedRefs)]); console.log('No Postgres row - set safe true balance 1000 (1400-400)'); } } }catch(e){ console.log('Postgres load failed:', e.message); } }
 function writeDB(d){ try{ fs.writeFileSync(DB, JSON.stringify(d)); }catch(e){} saveToPostgres(); }
 loadFromPostgres();
 let pendingRefs = {};
@@ -57,7 +57,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v88 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v89 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -101,12 +101,12 @@ app.post('/api/paystack/webhook', express.raw({type: 'application/json'}), (req,
   }catch(e){ return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v88', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v89', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/debug-balance', (req,res)=>res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}));
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
-app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}));
+app.get('/api/wallet', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}); });
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
-app.get('/api/records', (req,res)=>res.json({status:true, records:[], data:[], balance: db.balance}));
+app.get('/api/records', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({status:true, records:[], data:[], balance: db.balance}); });
 app.post('/api/paystack/initialize', (req,res)=>{ const amount=Number(req.body.amount||0); const ref='T'+Date.now()+Math.floor(Math.random()*1000); pendingRefs[ref]={amount,time:Date.now()}; res.json({status:true, reference: ref, amount, authorization_url: ''}); });
 app.post('/api/paystack/verify', async (req,res)=>{
   try{ const ref=String(req.body.reference||req.body.ref||'').trim(); if(!ref) return res.json({status:false, message:'No Reference'}); if(db.usedRefs[ref]) return res.json({status:false, message:'Already verified.'}); const secret=process.env.PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET||''; let amount=Number(req.body.amount||0); if(secret && typeof fetch!=='undefined'){ try{ const r=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(ref), {headers:{Authorization:'Bearer '+secret}}); const j=await r.json(); if(j&&j.status&&j.data&&j.data.status==='success'){ amount=Math.round((j.data.amount||0)/100); } else { return res.json({status:false, message:'Paystack says not successful yet.'}); } }catch(e){} } if(!amount) amount=500; db.usedRefs[ref]=true; db.balance+=amount; writeDB(db); return res.json({status:true, message:'Wallet credited', amount, balance: db.balance, newBalance: db.balance}); }catch(e){ return res.json({status:false, message:'Verify failed: '+e.message}); }
@@ -127,4 +127,4 @@ app.get('/', sendIndex); app.get('/fund', sendIndex); app.get('/index.html', sen
 app.use(express.static(path.join(__dirname)));
 app.get('*', (req,res,next)=>{ if(req.path.startsWith('/api/')||req.path==='/health') return next(); return sendIndex(req,res); });
 const PORT = process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('DATATECH v88 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v89 running on '+PORT));
