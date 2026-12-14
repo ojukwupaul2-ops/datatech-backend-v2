@@ -1,4 +1,4 @@
-// DATATECH VTU v102 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v103 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v102 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v103 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -212,7 +212,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v102', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v103', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -417,6 +417,44 @@ async function callClubKonnectData(phone, netRaw, dataPlan, amountForRefund){
   }catch(e){ return {ok:false, message:'ClubKonnect DATA call failed: '+e.message}; }
 }
 
+// ---- v103: Live ClubKonnect plans - all types (SME, Gifting, Corporate, Awoof, Daily, Monthly) ----
+let __plansCache=null, __plansCacheAt=0;
+async function getLivePlans(){
+  if(__plansCache && Date.now()-__plansCacheAt < 10*60*1000) return __plansCache;
+  try{
+    let ckUser='';
+    for(const k of Object.keys(process.env)){
+      if(!k.toUpperCase().startsWith('CLUBKONNECT_')) continue;
+      const v=String(process.env[k]||'').trim(); if(!v) continue;
+      const ku=k.toUpperCase();
+      if(ku.includes('USER')||ku.endsWith('_U')||ku.endsWith('_USERID')) ckUser=v;
+    }
+    if(!ckUser) ckUser = process.env.CLUBKONNECT_USERID||process.env.CLUBKONNECT_USER||'';
+    if(!ckUser) return null;
+    const r=await fetch('https://www.nellobytesystems.com/APIDatabundlePlansV3.asp?UserID='+encodeURIComponent(ckUser));
+    const j=await r.json().catch(()=>null);
+    if(!j) return null;
+    // Map network codes to names so frontend filter (MTN/GLO/AIRTEL/9MOBILE) works
+    const netName={ '01':'MTN','02':'GLO','03':'9MOBILE','04':'AIRTEL','MTN':'MTN','GLO':'GLO','AIRTEL':'AIRTEL','9MOBILE':'9MOBILE','ETISALAT':'9MOBILE' };
+    const src = j.MOBILE_NETWORK || j.mobile_network || j.networks || j;
+    const out={ MOBILE_NETWORK:{} };
+    for(const [k,v] of Object.entries(src)){
+      if(!v || typeof v!=='object') continue;
+      const name = netName[String(k).toUpperCase()] || String(k);
+      // v can be array of PRODUCT, or {PRODUCT:[...]}, or object with products
+      let prods=[];
+      if(Array.isArray(v)) prods=v;
+      else if(Array.isArray(v.PRODUCT)) prods=v.PRODUCT;
+      else if(Array.isArray(v.products)) prods=v.products;
+      else continue;
+      out.MOBILE_NETWORK[name]=[{ PRODUCT: prods }];
+    }
+    if(!Object.keys(out.MOBILE_NETWORK).length) return null;
+    __plansCache=out; __plansCacheAt=Date.now();
+    console.log('V103 LIVE PLANS loaded', Object.keys(out.MOBILE_NETWORK).join(','));
+    return out;
+  }catch(e){ console.log('V103 PLANS ERROR', e.message); return null; }
+}
 // ---- v92: POST /actions - frontend records API (records.list/create/replace) ----
 // Frontend calls POST "actions" {action:"records.list", args:{collection}} and expects {data:{records:[{id,value}]}} or {data:{id}}
 // Without this, frontend throws "Request failed" -> red banner + "Paystack: Backend Not Connected" + purchases blocked.
@@ -430,6 +468,12 @@ app.post('/actions', async (req,res)=>{
     const colName = args?.collection || '';
     const col = __getCol(colName);
     if(action==='records.list'){
+      // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
+      if(colName==='datatech_live_plans_v73'){
+        const live = await getLivePlans();
+        if(live) return res.json({data:{records:[{id:'live-plans-v103', value: live}]}});
+        // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
+      }
       __seedWallet();
       if(colName==='datatech_wallet_v73'){
         // Always return TRUE Supabase balance, not stale record
@@ -493,4 +537,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v102 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v103 running on '+PORT));
