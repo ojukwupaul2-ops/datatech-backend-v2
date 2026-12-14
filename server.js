@@ -1,4 +1,4 @@
-// DATATECH VTU v97 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v98 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -6,7 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const app = express();
-app.use(express.json({limit:'2mb'}));
+app.use(express.json({limit:'2mb', verify:(req,res,buf)=>{ req.rawBody=buf; }}));
 app.use(express.urlencoded({extended:true}));
 const DB = path.join(__dirname, 'wallet.json');
 const PHONE = '07044102707';
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v97 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v98 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -97,12 +97,12 @@ app.post('/api/paystack/webhook', (req, res) => {
     const secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
     let event = null; let rawStr = '';
     if(Buffer.isBuffer(req.body)){ rawStr = req.body.toString(); try{ event = JSON.parse(rawStr); }catch(e){ return res.status(400).send('Bad JSON'); } }
-    else if(typeof req.body === 'object' && req.body !== null){ event = req.body; rawStr = JSON.stringify(req.body); }
+    else if(typeof req.body === 'object' && req.body !== null){ event = req.body; rawStr = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body); }
     else if(typeof req.body === 'string'){ rawStr = req.body; try{ event = JSON.parse(rawStr); }catch(e){ return res.status(400).send('Bad JSON'); } }
     else { return res.status(400).send('Bad JSON'); }
     if(secret && req.headers['x-paystack-signature']){
       const hash = crypto.createHmac('sha512', secret).update(rawStr).digest('hex');
-      if(hash !== req.headers['x-paystack-signature']){ console.log('WEBHOOK invalid signature'); return res.status(401).send('Invalid signature'); }
+      if(hash !== req.headers['x-paystack-signature']){ console.log('WEBHOOK invalid signature - rawBody len:', rawStr.length, 'has secret:', !!secret); return res.status(401).send('Invalid signature'); }
     }
     console.log('WEBHOOK event:', event && event.event, 'ref:', event && event.data && event.data.reference, 'amount:', event && event.data && event.data.amount);
     if(event && event.event === 'charge.success' && event.data && event.data.status === 'success'){
@@ -117,7 +117,7 @@ app.post('/api/paystack/webhook', (req, res) => {
   }catch(e){ console.log('WEBHOOK error:', e.message); return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v97', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v98', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -384,4 +384,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v97 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v98 running on '+PORT));
