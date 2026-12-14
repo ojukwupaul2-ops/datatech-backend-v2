@@ -1,4 +1,4 @@
-// DATATECH VTU v101 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v102 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v101 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v102 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -117,6 +117,48 @@ app.post('/api/paystack/webhook', (req, res) => {
   }catch(e){ console.log('WEBHOOK error:', e.message); return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
+// ---- v102: TRUE AUTO-REFUND - DATATECH re-queries ClubKonnect itself, no wait for callback ----
+async function autoRefundCheck(){
+  try{
+    if(!db.clubOrders || !db.clubOrders.length) return;
+    let ckUser='', ckKey='';
+    for(const k of Object.keys(process.env)){
+      if(!k.toUpperCase().startsWith('CLUBKONNECT_')) continue;
+      const v=String(process.env[k]||'').trim(); if(!v) continue;
+      const ku=k.toUpperCase();
+      if(ku.includes('USER')||ku.endsWith('_U')||ku.endsWith('_USERID')) ckUser=v;
+      else if(ku.includes('API')||ku.includes('KEY')||ku.endsWith('_A')) ckKey=v;
+    }
+    if(!ckUser) ckUser = process.env.CLUBKONNECT_USERID||process.env.CLUBKONNECT_USER||'';
+    if(!ckKey) ckKey = process.env.CLUBKONNECT_API_KEY||process.env.CLUBKONNECT_TOKEN||'';
+    if(ckUser && ckKey && !ckUser.startsWith('CK') && ckKey.startsWith('CK')){ const tmp=ckUser; ckUser=ckKey; ckKey=tmp; }
+    if(!ckUser || !ckKey) return;
+    for(const rec of db.clubOrders){
+      if(rec.refunded || !rec.orderId) continue;
+      // Only check orders from last 48h
+      try{ if(Date.now()-new Date(rec.time).getTime() > 48*3600*1000) continue; }catch(e){}
+      try{
+        const qq=new URLSearchParams({UserID:ckUser, APIKey:ckKey, OrderID:String(rec.orderId)});
+        if(rec.requestId) qq.set('RequestID', String(rec.requestId));
+        const qr=await fetch('https://www.nellobytesystems.com/APIQueryV1.asp?'+qq.toString());
+        const qj=await qr.json().catch(()=>({}));
+        const st=String(qj.status||qj.orderstatus||'').toUpperCase();
+        console.log('V102 AUTO-CHECK', rec.orderId, st);
+        if(st.includes('REFUND')||st.includes('FAILED')||st.includes('CANCEL')||st.includes('REVERSED')){
+          rec.refunded=true; rec.status=st;
+          db.balance = Number(db.balance||0) + Number(rec.amount||0);
+          if(!db.refundedOrders) db.refundedOrders=[];
+          db.refundedOrders.push('AUTO-'+rec.orderId);
+          writeDB(db);
+          console.log('V102 AUTO-REFUNDED', rec.amount, 'new balance', db.balance);
+        }
+      }catch(e){ console.log('V102 CHECK ERROR', e.message); }
+    }
+  }catch(e){ console.log('V102 WORKER ERROR', e.message); }
+}
+setInterval(autoRefundCheck, 60*1000);
+setTimeout(autoRefundCheck, 15000);
+app.get('/api/auto-refund-check', async (req,res)=>{ await autoRefundCheck(); res.json({status:true, balance: db.balance}); });
 // ---- v100: ClubKonnect CALLBACK - auto-refund if ClubKonnect refunds later ----
 async function handleClubKonnectCallback(req,res){
   try{
@@ -170,7 +212,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v101', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v102', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -451,4 +493,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v101 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v102 running on '+PORT));
