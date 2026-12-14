@@ -1,4 +1,4 @@
-// DATATECH VTU v99 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v100 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v99 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v100 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -117,6 +117,36 @@ app.post('/api/paystack/webhook', (req, res) => {
   }catch(e){ console.log('WEBHOOK error:', e.message); return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
+// ---- v100: ClubKonnect CALLBACK - auto-refund if ClubKonnect refunds later ----
+async function handleClubKonnectCallback(req,res){
+  try{
+    const q = {...(req.query||{}), ...((req.body&&typeof req.body==='object')?req.body:{})};
+    const orderId = String(q.orderid||q.OrderID||q.orderId||'');
+    const requestId = String(q.requestid||q.RequestID||'');
+    const st = String(q.orderstatus||q.status||'').toUpperCase();
+    const sc = String(q.statuscode||q.statusCode||'');
+    console.log('CLUBKONNECT CALLBACK', JSON.stringify(q).slice(0,400));
+    if((st.includes('REFUND')||st.includes('FAILED')||st.includes('CANCEL')) && (orderId||requestId)){
+      if(!db.clubOrders) db.clubOrders=[];
+      if(!db.refundedOrders) db.refundedOrders=[];
+      const rec = db.clubOrders.find(o=> (orderId && String(o.orderId)===orderId) || (requestId && String(o.requestId)===requestId));
+      if(rec && !rec.refunded && Number(rec.amount||0)>0){
+        rec.refunded=true; rec.status=st;
+        db.balance = Number(db.balance||0) + Number(rec.amount);
+        db.refundedOrders.push('CK-'+orderId+'-'+requestId);
+        writeDB(db);
+        console.log('V100 AUTO-REFUND', rec.amount, 'new balance', db.balance);
+        return res.json({status:true, message:'Auto-refunded '+rec.amount, balance: db.balance});
+      }
+      // Fallback: if we have no mapping but callback carries amount, do not invent refund - just log
+      console.log('V100 CALLBACK no matching pending order to refund', orderId, requestId);
+      return res.json({status:true, message:'Callback received, no matching pending order'});
+    }
+    return res.json({status:true, message:'Callback received'});
+  }catch(e){ console.log('CALLBACK ERROR', e.message); return res.json({status:false, message:e.message}); }
+}
+app.get('/api/clubkonnect/callback', handleClubKonnectCallback);
+app.post('/api/clubkonnect/callback', handleClubKonnectCallback);
 // ---- v99: one-time refund for DT-858038 (ClubKonnect Refunded 6722906710) ----
 app.get('/api/refund-858038', (req,res)=>{
   try{
@@ -129,7 +159,7 @@ app.get('/api/refund-858038', (req,res)=>{
     return res.json({status:true, message:'Refunded 412 for DT-858038 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v99', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v100', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -150,7 +180,7 @@ async function doBuy(req,res){
   // v96: Data buys via real ClubKonnect Data API
   if(req.body.dataplan||req.body.data_plan||req.body.DataPlan||String(req.body.type||'').toLowerCase()==='data'){
     const planCode = req.body.dataplan||req.body.data_plan||req.body.DataPlan||req.body.plan||'';
-    const ckd = await callClubKonnectData(phone||req.body.MobileNumber||'', netRaw, planCode);
+    const ckd = await callClubKonnectData(phone||req.body.MobileNumber||'', netRaw, planCode, amount);
     if(!ckd.ok) return res.json({status:false, message: ckd.message + ' Balance NOT deducted.'});
     db.balance-=amount; writeDB(db);
     return res.json({status:true, message:'Success - ClubKonnect DATA ORDER_COMPLETED', balance: db.balance, ref:'DT'+Date.now(), orderid: ckd.orderid});
@@ -270,7 +300,14 @@ async function callClubKonnectAirtime(phone, netRaw, amount){
       console.log('ClubKonnect query', i, JSON.stringify(qj).slice(0,300));
       const st=String(qj.status||qj.orderstatus||'').toUpperCase();
       lastMsg=qj.remark||qj.status||'';
-      if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')) return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
+      if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')){
+        try{
+          if(!db.clubOrders) db.clubOrders=[];
+          db.clubOrders.push({requestId, orderId: orderId||qj.orderid||'', phone: String(phone).replace(/\D/g,''), dataPlan: String(dataPlan), amount: Number(amountForRefund||0), status:'COMPLETED', time: new Date().toISOString(), refunded:false});
+          writeDB(db);
+        }catch(e){}
+        return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
+      }
       if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')||st.includes('REFUND')) break;
     }
     return {ok:false, message:'ClubKonnect still processing / not confirmed: '+lastMsg+'. Check *556# - if airtime enter, tell me RequestID '+requestId+'.'};
@@ -279,7 +316,7 @@ async function callClubKonnectAirtime(phone, netRaw, amount){
 
 
 // ---- v96: real ClubKonnect DATA, same query flow as airtime ----
-async function callClubKonnectData(phone, netRaw, dataPlan){
+async function callClubKonnectData(phone, netRaw, dataPlan, amountForRefund){
   let ckUser='', ckKey='';
   for(const k of Object.keys(process.env)){
     if(!k.toUpperCase().startsWith('CLUBKONNECT_')) continue;
@@ -313,7 +350,14 @@ async function callClubKonnectData(phone, netRaw, dataPlan){
       console.log('ClubKonnect DATA query', i, JSON.stringify(qj).slice(0,300));
       const st=String(qj.status||qj.orderstatus||'').toUpperCase();
       lastMsg=qj.remark||qj.status||'';
-      if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')) return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
+      if(String(qj.statuscode||'')==='200' || st.includes('COMPLETED')){
+        try{
+          if(!db.clubOrders) db.clubOrders=[];
+          db.clubOrders.push({requestId, orderId: orderId||qj.orderid||'', phone: String(phone).replace(/\D/g,''), dataPlan: String(dataPlan), amount: Number(amountForRefund||0), status:'COMPLETED', time: new Date().toISOString(), refunded:false});
+          writeDB(db);
+        }catch(e){}
+        return {ok:true, orderid:orderId||qj.orderid, message:lastMsg};
+      }
       if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')||st.includes('REFUND')) break;
     }
     return {ok:false, message:'ClubKonnect DATA still processing / not confirmed: '+lastMsg+'. Check data balance - if data enter, tell me RequestID '+requestId+'.'};
@@ -353,7 +397,7 @@ app.post('/actions', async (req,res)=>{
         args.value.clubkonnect_orderid = ck.orderid || '';
       }
       if(colName==='datatech_orders_v73' && String(args?.value?.type||'').toLowerCase()==='data'){
-        const ckd = await callClubKonnectData(args.value.phone, args.value.network, args.value.dataplan||args.value.DataPlan||'');
+        const ckd = await callClubKonnectData(args.value.phone, args.value.network, args.value.dataplan||args.value.DataPlan||'', args.value.amount||0);
         if(!ckd.ok){ console.log('DATA Order BLOCKED - ClubKonnect not confirmed'); return res.status(400).json({error: ckd.message}); }
         args.value.status = 'Completed - ClubKonnect ORDER_COMPLETED';
         args.value.clubkonnect_orderid = ckd.orderid || '';
@@ -396,4 +440,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v99 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v100 running on '+PORT));
