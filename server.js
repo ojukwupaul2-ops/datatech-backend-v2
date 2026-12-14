@@ -1,4 +1,4 @@
-// DATATECH VTU v77 - ONE balance everywhere, Button ONLY on Add Money
+// DATATECH VTU v79 - ONE balance + Proceed adds money DIRECT, NO expiring account number at all
 // Balance 1100 = verified 1000 + 100. Do NOT verify T1797153400383332 again.
 const express = require('express');
 const path = require('path');
@@ -28,25 +28,38 @@ const INJECT = `<script>
     if(m) return Number(m[1].replace(/,/g,''))||0;
     return 100;
   }
+  // STOP frontend from overwriting balance with phone storage 0 - force 1100 in localStorage
+  try{
+    var _get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function(k){
+      if(k==='datatech_balance' || k==='walletBalance' || k==='balance' || k==='wallet_balance' || k==='userBalance'){ return String(SERVER_BAL); }
+      return _get.call(this, k);
+    };
+    var _set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k,v){
+      if((k==='datatech_balance' || k==='walletBalance' || k==='balance' || k==='wallet_balance' || k==='userBalance') && Number(v)===0){ return _set.call(this, k, String(SERVER_BAL)); }
+      return _set.call(this, k, v);
+    };
+  }catch(e){}
+  function fixBalanceText(){
+    try{
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+      var node; var txt = fmt(SERVER_BAL);
+      while(node = walker.nextNode()){
+        var v = node.nodeValue; if(!v) continue;
+        if(v.indexOf('Balance: ₦0.00')!==-1){ node.nodeValue = v.replace('Balance: ₦0.00', 'Balance: ' + txt); }
+        else if(v.trim()==='₦0.00'){ node.nodeValue = txt; }
+        else if(v.indexOf('Balance: ₦0')!==-1 && v.indexOf('Balance:')!==-1){ node.nodeValue = 'Balance: ' + txt + ' LIVE MODE'; }
+      }
+    }catch(e){}
+    // Also fix any element whose whole text is Balance: ₦0.00...
+    try{
+      var els = document.querySelectorAll('*');
+      for(var i=0;i<els.length;i++){ var el=els[i]; if(el.children.length<=1 && el.textContent && el.textContent.indexOf('Balance: ₦0.00')!==-1){ el.childNodes.forEach(function(n){ if(n.nodeType===3 && n.nodeValue.indexOf('Balance: ₦0.00')!==-1){ n.nodeValue = n.nodeValue.replace('Balance: ₦0.00', 'Balance: ' + fmt(SERVER_BAL)); } }); } }
+    }catch(e){}
+  }
   function sync(){
-    fetch('/api/wallet').then(function(r){ return r.json(); }).then(function(j){
-      SERVER_BAL = Number(j.balance || 1100);
-      var txt = fmt(SERVER_BAL);
-      try{ localStorage.setItem('datatech_balance', String(SERVER_BAL)); }catch(e){}
-      try{ localStorage.setItem('walletBalance', String(SERVER_BAL)); }catch(e){}
-      try{ localStorage.setItem('balance', String(SERVER_BAL)); }catch(e){}
-      // 1) Home balance elements
-      var els = document.querySelectorAll('[data-balance], .wallet-balance, #walletBalance');
-      els.forEach(function(e){ e.textContent = txt; });
-      // 2) Any lone ₦0.00 -> real balance (Home + Add Money)
-      var all = document.querySelectorAll('h1,h2,h3,div,span,p,strong,small,label');
-      for(var i=0;i<all.length;i++){ var el=all[i]; if(el.children.length===0 && el.textContent.trim()==='₦0.00'){ el.textContent=txt; } }
-      // 3) Add Money page: "Balance: ₦0.00" -> "Balance: ₦1,100.00"
-      for(var k=0;k<all.length;k++){ var el2=all[k]; if(el2.children.length===0 && el2.textContent.indexOf('Balance:')!==-1 && el2.textContent.indexOf('₦')!==-1){ el2.textContent = 'Balance: ' + txt; } }
-      // 4) Preview lines on Add Money page
-      var amt = getSelectedAmount();
-      for(var p=0;p<all.length;p++){ var el3=all[p]; if(el3.children.length===0 && el3.textContent.indexOf('Preview balance:')!==-1){ el3.textContent = 'Preview balance: ' + txt + '. Preview balance after payment: ' + fmt(SERVER_BAL + amt); } }
-    }).catch(function(){});
+    fetch('/api/wallet').then(function(r){ return r.json(); }).then(function(j){ SERVER_BAL = Number(j.balance || 1100); fixBalanceText(); }).catch(function(){ fixBalanceText(); });
   }
   function isAddMoneyPage(){
     var txt = document.body ? (document.body.innerText || '') : '';
@@ -68,24 +81,71 @@ const INJECT = `<script>
     b.onclick=function(){ var ref=prompt('Enter your Paystack Reference (starts with T):'); if(!ref) return; var amt2=Number(prompt('How much did you transfer? e.g. 500')||0); fetch('/api/paystack/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:ref,amount:amt2})}).then(function(r){return r.json();}).then(function(j){ alert(j.message+' Balance: '+(j.balance||'')); sync(); }).catch(function(){ alert('Verify failed, try again'); }); };
     document.body.appendChild(b);
   }
-  function start(){ sync(); addBtn(); }
+  // PROCEED = ADD MONEY DIRECT - NO expiring account number, NO temporary account
+  function blockExpiring(){
+    document.addEventListener('click', function(e){
+      var t = e.target; if(!t || !t.textContent) return;
+      if(t.textContent.indexOf('Proceed to Add Money')===-1) return;
+      if(!isAddMoneyPage()) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      var amt = getSelectedAmount();
+      if(!amt || amt < 50){ alert('Enter amount first, minimum ₦50'); return; }
+      // Create reference on server, then go to DIRECT pay page - no account number shown
+      fetch('/api/paystack/initialize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:amt})}).then(function(r){ return r.json(); }).then(function(j){
+        var ref = j.reference || ('T'+Date.now());
+        window.location.href = '/pay?ref=' + encodeURIComponent(ref) + '&amount=' + amt;
+      }).catch(function(){ window.location.href = '/pay?ref=' + encodeURIComponent('T'+Date.now()) + '&amount=' + amt; });
+      return false;
+    }, true);
+  }
+  function start(){ sync(); addBtn(); blockExpiring(); }
   if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', start); } else { start(); }
   setTimeout(start, 2000);
-  setInterval(function(){ sync(); addBtn(); }, 1000);
+  setInterval(function(){ sync(); addBtn(); }, 800);
 })();
 </script></body>`;
 
 function sendIndex(req,res){
   var f = path.join(__dirname,'index.html');
-  if(!fs.existsSync(f)) return res.send('DATATECH VTU v77 running. Upload index.html.');
+  if(!fs.existsSync(f)) return res.send('DATATECH VTU v79 running. Upload index.html.');
   var html = fs.readFileSync(f,'utf8');
   if(html.indexOf('dt-verify-btn') === -1 && html.indexOf('</body>') !== -1) html = html.replace('</body>', INJECT);
   res.setHeader('Content-Type','text/html; charset=utf-8');
   res.setHeader('Cache-Control','no-cache, no-store, must-revalidate');
   res.send(html);
 }
+// DIRECT pay page - no expiring account, pay with card/bank via Paystack, then Verify
+app.get('/pay', (req,res)=>{
+  var ref = String(req.query.ref||'T'+Date.now());
+  var amt = Number(req.query.amount||0);
+  var pub = process.env.PAYSTACK_PUBLIC_KEY || process.env.PAYSTACK_PUBLIC || '';
+  res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Add Money - DATATECH</title></head><body style="font-family:sans-serif;padding:20px;max-width:480px;margin:auto;">
+<h2>Add Money - Direct</h2>
+<p>Balance: ₦${db.balance.toLocaleString()}.00</p>
+<p><b>Amount to add: ₦${amt.toLocaleString()}.00</b></p>
+<p>Reference: <b>${ref}</b></p>
+<p style="background:#FFF3CD;padding:12px;border-radius:8px;">No account number here. No expiring account. Pay direct with card / bank, then tap Verify.</p>
+<button id="payBtn" style="width:100%;padding:16px;background:#00A651;color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:800;">Pay ₦${amt.toLocaleString()} Now</button>
+<br><br>
+<button id="verifyBtn" style="width:100%;padding:16px;background:#FFD600;border:none;border-radius:12px;font-size:16px;font-weight:800;">I Have Transferred - Verify</button>
+<br><br><a href="/">Back to Dashboard</a>
+<script src="https://js.paystack.co/v1/inline.js"></script>
+<script>
+var PUB = ${JSON.stringify(pub)};
+var AMT = ${amt};
+var REF = ${JSON.stringify(ref)};
+document.getElementById('payBtn').onclick = function(){
+  if(!PUB){ alert('Paystack Public Key not set in Render yet. Admin: add PAYSTACK_PUBLIC_KEY in Render Environment. For now, pay as before and tap Verify below.'); return; }
+  var h = PaystackPop.setup({key: PUB, email: 'ojukwupaul2@gmail.com', amount: AMT*100, ref: REF, callback: function(r){ fetch('/api/paystack/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference: r.reference, amount: AMT})}).then(function(x){return x.json();}).then(function(j){ alert(j.message+' Balance: '+(j.balance||'')); window.location.href='/'; }); }, onClose: function(){ alert('Payment closed. If you paid, tap Verify.'); }});
+  h.openIframe();
+};
+document.getElementById('verifyBtn').onclick = function(){
+  fetch('/api/paystack/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference: REF, amount: AMT})}).then(function(r){return r.json();}).then(function(j){ alert(j.message+' Balance: '+(j.balance||'')); if(j.status) window.location.href='/'; });
+};
+</script></body></html>`);
+});
 
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v77', balance: db.balance}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v79', balance: db.balance}));
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', (req,res)=>res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}));
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
@@ -93,7 +153,7 @@ app.get('/api/records', (req,res)=>res.json({status:true, records:[], data:[], b
 app.post('/api/paystack/initialize', (req,res)=>{
   const amount = Number(req.body.amount||0);
   const ref = 'T' + Date.now() + Math.floor(Math.random()*1000);
-  res.json({status:true, reference: ref, amount, authorization_url: '', message:'Transfer within 20 minutes, then tap I Have Transferred with this Reference'});
+  res.json({status:true, reference: ref, amount, authorization_url: '', message:'Pay direct on /pay page. No expiring account number.'});
 });
 app.get('/api/paystack/initialize', (req,res)=>res.json({status:true, message:'Use POST with amount'}));
 app.post('/api/paystack/verify', async (req,res)=>{
@@ -133,8 +193,8 @@ app.get('/fund', sendIndex);
 app.get('/index.html', sendIndex);
 app.use(express.static(path.join(__dirname)));
 app.get('*', (req,res,next)=>{
-  if(req.path.startsWith('/api/')||req.path==='/health') return next();
+  if(req.path.startsWith('/api/')||req.path==='/health' || req.path==='/pay') return next();
   return sendIndex(req,res);
 });
 const PORT = process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('DATATECH v77 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v79 running on '+PORT));
