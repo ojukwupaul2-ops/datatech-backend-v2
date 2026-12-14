@@ -1,4 +1,4 @@
-// DATATECH VTU v91 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v92 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -57,7 +57,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v91 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v92 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -101,7 +101,7 @@ app.post('/api/paystack/webhook', express.raw({type: 'application/json'}), (req,
   }catch(e){ return res.status(200).send('OK'); }
 });
 app.get('/api/paystack/webhook', (req,res)=>res.json({status:true, message:'Webhook is live.', url:'/api/paystack/webhook'}));
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v91', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v92', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -128,4 +128,51 @@ app.get('/', sendIndex); app.get('/fund', sendIndex); app.get('/index.html', sen
 app.use(express.static(path.join(__dirname)));
 app.get('*', (req,res,next)=>{ if(req.path.startsWith('/api/')||req.path==='/health') return next(); return sendIndex(req,res); });
 const PORT = process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('DATATECH v91 running on '+PORT));
+
+// ---- v92: POST /actions - frontend records API (records.list/create/replace) ----
+// Frontend calls POST "actions" {action:"records.list", args:{collection}} and expects {data:{records:[{id,value}]}} or {data:{id}}
+// Without this, frontend throws "Request failed" -> red banner + "Paystack: Backend Not Connected" + purchases blocked.
+const __records = new Map(); // collection -> Map(id -> {id, value, idem})
+const __idem = new Map(); // idemKey -> {id}
+function __getCol(c){ if(!__records.has(c)) __records.set(c, new Map()); return __records.get(c); }
+function __seedWallet(){ const col=__getCol('datatech_wallet_v73'); if(col.size===0){ col.set('wallet-ugochukwu-v73', {id:'wallet-ugochukwu-v73', value:{balance: db.balance, phone:'07044102707'}}); } }
+app.post('/actions', (req,res)=>{
+  try{
+    const {action, args} = req.body||{};
+    const colName = args?.collection || '';
+    const col = __getCol(colName);
+    if(action==='records.list'){
+      __seedWallet();
+      if(colName==='datatech_wallet_v73'){
+        // Always return TRUE Supabase balance, not stale record
+        const rec = col.get('wallet-ugochukwu-v73');
+        if(rec) rec.value.balance = db.balance;
+        else col.set('wallet-ugochukwu-v73', {id:'wallet-ugochukwu-v73', value:{balance: db.balance, phone:'07044102707'}});
+      }
+      const records=[...col.values()].map(r=>({id:r.id, value:r.value}));
+      return res.json({data:{records}});
+    }
+    if(action==='records.create'){
+      const idem = args?.idempotency_key || '';
+      if(idem && __idem.has(idem)){ return res.json({data:{id: __idem.get(idem).id}}); }
+      const id = idem || ('rec-'+Date.now()+'-'+Math.random().toString(36).slice(2,8));
+      const value = args?.value || {};
+      col.set(id, {id, value, idem});
+      if(idem) __idem.set(idem, {id});
+      // Wallet create/replace must sync true balance to Postgres
+      if(colName==='datatech_wallet_v73' && typeof value.balance==='number' && value.balance>0){ db.balance=value.balance; saveToPostgres(); }
+      return res.json({data:{id}});
+    }
+    if(action==='records.replace'){
+      const id = args?.id;
+      const value = args?.value || {};
+      if(id){ col.set(id, {id, value}); }
+      if(colName==='datatech_wallet_v73' && typeof value.balance==='number' && value.balance>0){ db.balance=value.balance; saveToPostgres(); }
+      return res.json({data:{id}});
+    }
+    return res.status(400).json({error:'Unknown action '+action});
+  }catch(e){ console.log('actions error', e.message); return res.status(500).json({error: e.message}); }
+});
+app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); });
+
+app.listen(PORT, ()=>console.log('DATATECH v92 running on '+PORT));
