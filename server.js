@@ -1,4 +1,4 @@
-// DATATECH VTU v109 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v110 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -30,7 +30,19 @@ const INJECT = `<script>
   var SERVER_BAL = 0;
   var AUTO_REF=''; var AUTO_AMT=0; var AUTO_DONE=false;
   function fmt(n){ return '₦' + Number(n).toLocaleString() + '.00'; }
-  function getSelectedAmount(){ var inp = document.querySelector('input[type="number"]'); if(inp && inp.value) return Number(inp.value)||0; return 100; }
+  function getSelectedAmount(){ try{
+    // v110 FIX: Custom Amount input is type=text, NOT type=number, so old code always returned 100 even when user typed 500.
+    // 1) Look for "Selected: N500" / "Amount: N500" text on the page - that is what user actually picked.
+    var txt = document.body ? document.body.innerText || '' : '';
+    var m = txt.match(/Selected:\s*[₦N]?\s*([0-9][0-9,]*)/i); if(m) return Number(m[1].replace(/,/g,''))||0;
+    // 2) Scan ALL inputs (text, number, tel) - take the last non-empty numeric one (Custom Amount field).
+    var inputs = document.querySelectorAll('input'); var best=0;
+    for(var i=0;i<inputs.length;i++){ var v=String(inputs[i].value||'').replace(/[^0-9]/g,''); if(v){ var n=Number(v); if(n>0) best=n; } }
+    if(best) return best;
+    // 3) Fallback to number input
+    var inp = document.querySelector('input[type="number"]'); if(inp && inp.value) return Number(inp.value)||0;
+    return 100;
+  }catch(e){ return 100; } }
   function fixBalanceText(){ try{ var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false); var node; var txt = fmt(SERVER_BAL); while(node = walker.nextNode()){ var v=node.nodeValue; if(!v) continue; if(v.indexOf('Balance: ₦0.00')!==-1){ node.nodeValue = v.replace('Balance: ₦0.00','Balance: '+txt); } else if(v.trim()==='₦0.00'){ node.nodeValue = txt; } } }catch(e){} }
   function sync(){ fetch('/api/wallet').then(function(r){ return r.json(); }).then(function(j){ SERVER_BAL = Number(j.balance||0); fixBalanceText(); }).catch(function(){ fixBalanceText(); }); }
   function autoVerifyLoop(){ if(!AUTO_REF || AUTO_DONE) return; fetch('/api/paystack/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference:AUTO_REF,amount:AUTO_AMT})}).then(function(r){return r.json();}).then(function(j){ if(j.status){ AUTO_DONE=true; var box=document.getElementById('dt-bank-box'); if(box) box.style.display='none'; alert('Payment received! Wallet credited automatically. New Balance: '+fmt(j.balance)); sync(); } }).catch(function(){}); }
@@ -59,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v109 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v110 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -212,14 +224,14 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v109', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v110', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}); });
 app.get('/api/wallet/balance', (req,res)=>res.json({balance: db.balance}));
 app.get('/api/records', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({status:true, records:[], data:[], balance: db.balance}); });
-app.post('/api/paystack/initialize', (req,res)=>{ const amount=Number(req.body.amount||0); const ref='T'+Date.now()+Math.floor(Math.random()*1000); pendingRefs[ref]={amount,time:Date.now()}; res.json({status:true, reference: ref, amount, authorization_url: ''}); });
+app.post('/api/paystack/initialize', async (req,res)=>{ const amount=Number(req.body.amount||0); const email=String(req.body.email||'ojukwupaul2@gmail.com'); const secret=process.env.PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET||''; if(!secret||!amount) { const ref='T'+Date.now()+Math.floor(Math.random()*1000); pendingRefs[ref]={amount,time:Date.now()}; return res.json({status:true, success:false, message:'PAYSTACK_SECRET_KEY not set or amount missing', reference: ref, amount, authorization_url: ''}); } try{ const r=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email, amount: amount*100, channels:['card','bank_transfer','ussd','bank']})}); const j=await r.json(); if(j&&j.status&&j.data&&j.data.authorization_url){ pendingRefs[j.data.reference]={amount,time:Date.now()}; return res.json({status:true, success:true, reference:j.data.reference, amount, authorization_url:j.data.authorization_url}); } return res.json({status:false, success:false, message:'Paystack initialize failed: '+JSON.stringify(j).slice(0,200)}); }catch(e){ return res.json({status:false, success:false, message:'Paystack initialize error: '+e.message}); } });
 app.post('/api/paystack/verify', async (req,res)=>{
   try{ const ref=String(req.body.reference||req.body.ref||'').trim(); if(!ref) return res.json({status:false, message:'No Reference'}); if(db.usedRefs[ref]) return res.json({status:false, message:'Already verified.'}); const secret=process.env.PAYSTACK_SECRET_KEY||process.env.PAYSTACK_SECRET||''; let amount=Number(req.body.amount||0); if(secret && typeof fetch!=='undefined'){ try{ const r=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(ref), {headers:{Authorization:'Bearer '+secret}}); const j=await r.json(); if(j&&j.status&&j.data&&j.data.status==='success'){ amount=Math.round((j.data.amount||0)/100); } else { return res.json({status:false, message:'Paystack says not successful yet.'}); } }catch(e){} } if(!amount) amount=500; db.usedRefs[ref]=true; db.balance+=amount; writeDB(db); return res.json({status:true, message:'Wallet credited', amount, balance: db.balance, newBalance: db.balance}); }catch(e){ return res.json({status:false, message:'Verify failed: '+e.message}); }
 });
@@ -554,7 +566,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v109', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v110', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -620,4 +632,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v109 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v110 running on '+PORT));
