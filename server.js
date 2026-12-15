@@ -1,4 +1,4 @@
-// DATATECH VTU v110 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v111 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v110 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v111 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,7 +224,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v110', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v111', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -550,6 +550,15 @@ app.get('/api/debug-plans', async (req,res)=>{
   const {ckUser, ckKey} = getCKCreds();
   return res.json({ok:true, ckUserPresent:!!ckUser, ckKeyPresent:!!ckKey, diag:__plansDiag});
 });
+
+// ---- v111: Husmo second provider - diagnostic + live plans (no charge yet) ----
+// Keys are in Render .env as HUSMO_* - we NEVER print values, only present/missing.
+// Same scan pattern as ClubKonnect: any env starting with HUSMO_
+function getHusmoCreds(){ let user='', key='', token=''; for(const k of Object.keys(process.env)){ if(!k.toUpperCase().startsWith('HUSMO')) continue; const v=String(process.env[k]||'').trim(); if(!v) continue; const ku=k.toUpperCase(); if(ku.includes('USER')||ku.endsWith('_U')||ku.endsWith('_USERNAME')) user=v; else if(ku.includes('TOKEN')) token=v; else if(ku.includes('API')||ku.includes('KEY')||ku.endsWith('_A')) key=v; } if(!user) user=process.env.HUSMO_USERNAME||process.env.HUSMO_USER||''; if(!key) key=process.env.HUSMO_API_KEY||process.env.HUSMO_KEY||''; if(!token) token=process.env.HUSMO_TOKEN||''; return {user, key, token, keyNames: Object.keys(process.env).filter(k=>k.toUpperCase().startsWith('HUSMO')).map(k=>k.replace(/./g,'*').slice(0,4)+k.slice(-4))}; }
+async function tryHusmoPlans(){ const {user,key,token}=getHusmoCreds(); const auth = token || key || ''; const tries = [ 'https://husmodataapi.com/api/plans', 'https://husmodataapi.com/api/v1/plans', 'https://husmodataapi.com/api/data/plans', 'https://husmodataapi.com/api/dataplans' ]; let results=[]; for(const url of tries){ try{ const headers={'Content-Type':'application/json'}; if(auth) headers['Authorization']='Bearer '+auth; if(user) headers['X-Username']=user; const r=await fetch(url,{headers}); const txt=await r.text(); results.push({url, http:r.status, sample:txt.slice(0,300)}); if(r.ok && txt.length>50 && (txt.includes('plan')||txt.includes('MTN')||txt.includes('data'))){ return {ok:true, url, sample:txt.slice(0,1000), results}; } }catch(e){ results.push({url, http:'fetch error', sample:e.message}); } } return {ok:false, results}; }
+app.get('/api/debug-husmo', async (req,res)=>{ const c=getHusmoCreds(); const hasUser=!!c.user, hasKey=!!c.key, hasToken=!!c.token; const envNames=Object.keys(process.env).filter(k=>k.toUpperCase().startsWith('HUSMO')); const probe=await tryHusmoPlans(); return res.json({ok:true, husmo:{hasUser, hasKey, hasToken, envVarCount:envNames.length, envVarNamesMasked: envNames.map(n=>n.slice(0,5)+'***'+n.slice(-3))}, probe}); });
+app.get('/api/husmo/plans', async (req,res)=>{ const probe=await tryHusmoPlans(); return res.json(probe); });
+
 // ---- v92: POST /actions - frontend records API (records.list/create/replace) ----
 // Frontend calls POST "actions" {action:"records.list", args:{collection}} and expects {data:{records:[{id,value}]}} or {data:{id}}
 // Without this, frontend throws "Request failed" -> red banner + "Paystack: Backend Not Connected" + purchases blocked.
@@ -566,7 +575,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v110', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v111', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -632,4 +641,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v110 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v111 running on '+PORT));
