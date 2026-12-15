@@ -1,4 +1,4 @@
-// DATATECH VTU v108 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v109 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -59,7 +59,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v108 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v109 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -212,7 +212,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v108', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v109', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -384,15 +384,18 @@ async function callClubKonnectData(phone, netRaw, dataPlan, amountForRefund){
   if(!ckUser || !ckKey) return {ok:false, message:'Provider not connected: ClubKonnect UserID/APIKey not found in Render.'};
   const netMap={MTN:'01',GLO:'02','9MOBILE':'03',T2MOBILE:'03',T2:'03',ETISALAT:'03',AIRTEL:'04'};
   const netCode = netMap[String(netRaw||'MTN').toUpperCase()] || '01';
-  const requestId='DT'+Date.now();
+  // v109: Use ALL ClubKonnect sources - their own app works because it uses internal stock, API V1 can fail for Code 4.
+  // Try V1, then V2 with a NEW RequestID each time. Only refund after ALL sources fail.
+  for(const __ep of ['APIDatabundleV1.asp','APIDatabundleV2.asp']){
+  const requestId='DT'+Date.now()+'_'+__ep.replace(/[^A-Z0-9]/gi,'');
   try{
     const qs=new URLSearchParams({UserID:ckUser, APIKey:ckKey, MobileNetwork:netCode, DataPlan:String(dataPlan), MobileNumber:String(phone).replace(/\D/g,''), RequestID:requestId, CallBackURL:'https://datatech-backend-v2.onrender.com/api/clubkonnect/callback'});
-    const r1=await fetch('https://www.nellobytesystems.com/APIDatabundleV1.asp?'+qs.toString());
+    const r1=await fetch('https://www.nellobytesystems.com/'+__ep+'?'+qs.toString());
     const j1=await r1.json().catch(()=>({}));
     console.log('ClubKonnect DATA buy', requestId, 'plan', dataPlan, JSON.stringify(j1).slice(0,300));
     const orderId=j1.orderid||j1.OrderID||'';
     const st1=String(j1.status||'').toUpperCase();
-    if(!orderId && String(j1.statuscode||'')!=='100' && !st1.includes('RECEIVED')) return {ok:false, message:'ClubKonnect DATA rejected: '+(j1.status||j1.remark||JSON.stringify(j1).slice(0,200))};
+    if(!orderId && String(j1.statuscode||'')!=='100' && !st1.includes('RECEIVED')){ console.log('V109 DATA source', __ep, 'rejected, trying next source', JSON.stringify(j1).slice(0,200)); continue; }
     let lastMsg='';
     for(let i=0;i<10;i++){
       await new Promise(r=>setTimeout(r,6000));
@@ -413,8 +416,11 @@ async function callClubKonnectData(phone, netRaw, dataPlan, amountForRefund){
       }
       if(st.includes('FAILED')||st.includes('CANCELLED')||st.includes('INVALID')||st.includes('INSUFFICIENT')||st.includes('REFUND')) break;
     }
-    return {ok:false, message:'ClubKonnect DATA still processing / not confirmed: '+lastMsg+'. Check data balance - if data enter, tell me RequestID '+requestId+'.'};
-  }catch(e){ return {ok:false, message:'ClubKonnect DATA call failed: '+e.message}; }
+    console.log('V109 DATA source', __ep, 'did not confirm, trying next source. lastMsg=', lastMsg);
+    continue;
+  }catch(e){ console.log('V109 DATA source', __ep, 'error, trying next source:', e.message); continue; }
+  }
+  return {ok:false, message:'All ClubKonnect data sources failed for this plan (V1 + V2 tried). Check data balance - if data enter, tell me. Else v102 will auto-refund.'};
 }
 
 // ---- v104: Live ClubKonnect plans - FIX reload showing 0 Plans on GIFTING ----
@@ -440,7 +446,7 @@ async function getLivePlans(){
   if(__plansCache && Date.now()-__plansCacheAt < 10*60*1000) return __plansCache;
   const {ckUser, ckKey} = getCKCreds();
   __plansDiag={lastTry:new Date().toISOString(), status:'no-creds', sample:'ckUser present='+(!!ckUser)+' ckKey present='+(!!ckKey)};
-  if(!ckUser) { console.log('V108 PLANS BLOCKED - no ClubKonnect UserID in env'); return null; }
+  if(!ckUser) { console.log('V109 PLANS BLOCKED - no ClubKonnect UserID in env'); return null; }
   const urls=[
     'https://www.nellobytesystems.com/APIDatabundlePlansV3.asp?UserID='+encodeURIComponent(ckUser)+'&APIKey='+encodeURIComponent(ckKey),
     'https://www.nellobytesystems.com/APIDatabundlePlansV3.asp?UserID='+encodeURIComponent(ckUser),
@@ -448,10 +454,10 @@ async function getLivePlans(){
   ];
   for(const url of urls){
     try{
-      console.log('V108 PLANS TRY', url.split('?')[0].split('/').pop(), 'UserID len', ckUser.length);
+      console.log('V109 PLANS TRY', url.split('?')[0].split('/').pop(), 'UserID len', ckUser.length);
       const r=await fetch(url);
       const txt=await r.text();
-      console.log('V108 PLANS HTTP', r.status, 'body chars', txt.length, txt.slice(0,300));
+      console.log('V109 PLANS HTTP', r.status, 'body chars', txt.length, txt.slice(0,300));
       let j=null; try{ j=JSON.parse(txt); }catch(e){ __plansDiag={lastTry:new Date().toISOString(), status:'not-json http='+r.status, sample:txt.slice(0,200)}; continue; }
       const netName={ '01':'MTN','02':'GLO','03':'9MOBILE','04':'AIRTEL','MTN':'MTN','GLO':'GLO','AIRTEL':'AIRTEL','9MOBILE':'9MOBILE','ETISALAT':'9MOBILE' };
       const src = j.MOBILE_NETWORK || j.mobile_network || j.networks || j.MOBILE_NETWORKS || null;
@@ -514,9 +520,9 @@ async function getLivePlans(){
       if(!total){ __plansDiag={lastTry:new Date().toISOString(), status:'0 products parsed', sample:JSON.stringify(j).slice(0,300)}; continue; }
       __plansDiag={lastTry:new Date().toISOString(), status:'OK total='+total, sample:Object.keys(out.MOBILE_NETWORK).join(',')};
       __plansCache=out; __plansCacheAt=Date.now();
-      console.log('V108 LIVE PLANS loaded total', total, Object.keys(out.MOBILE_NETWORK).join(','));
+      console.log('V109 LIVE PLANS loaded total', total, Object.keys(out.MOBILE_NETWORK).join(','));
       return out;
-    }catch(e){ console.log('V108 PLANS ERROR', e.message); __plansDiag={lastTry:new Date().toISOString(), status:'fetch error '+e.message, sample:''}; }
+    }catch(e){ console.log('V109 PLANS ERROR', e.message); __plansDiag={lastTry:new Date().toISOString(), status:'fetch error '+e.message, sample:''}; }
   }
   return null;
 }
@@ -524,7 +530,7 @@ async function getLivePlans(){
 app.get('/api/clubkonnect/dataplans', async (req,res)=>{
   __plansCache=null; __plansCacheAt=0; // force fresh on manual reload
   const live = await getLivePlans();
-  if(!live) return res.json({ok:false, diag:__plansDiag, hint:'Check Render log for V108 PLANS TRY / HTTP lines. If no-creds, add CLUBKONNECT_U / CLUBKONNECT_A in Render Environment.'});
+  if(!live) return res.json({ok:false, diag:__plansDiag, hint:'Check Render log for V109 PLANS TRY / HTTP lines. If no-creds, add CLUBKONNECT_U / CLUBKONNECT_A in Render Environment.'});
   let total=0; for(const v of Object.values(live.MOBILE_NETWORK)) total += (v[0]?.PRODUCT||[]).length;
   return res.json({ok:true, total, diag:__plansDiag, MOBILE_NETWORK: live.MOBILE_NETWORK});
 });
@@ -548,7 +554,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v108', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v109', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -614,4 +620,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v108 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v109 running on '+PORT));
