@@ -1,7 +1,7 @@
-// DATATECH VTU v161 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v162 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
-const HUSMO_DISABLED = true; // v161: Husmo removed from Buy - too many 401s, unknown service
+const HUSMO_DISABLED = true; // v162: Husmo removed from Buy - too many 401s, unknown service
 const path = require('path');
 const fs = require('fs');
 const app = express();
@@ -15,12 +15,12 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v161: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v162: index:false so serveIndex patch always runs
 
-const VERSION='v161';
-app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['CheapDataSales','ClubKonnect'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
+const VERSION='v162';
+app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['CheapDataSales'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
-app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:false, smeplug:false, vtpass:false, baxi:'pending-partner', order:['CheapDataSales','ClubKonnect'], version:VERSION}));
+app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:false, smeplug:false, vtpass:false, baxi:'pending-partner', order:['CheapDataSales'], version:VERSION}));
 app.get('/api/wallet',(req,res)=>res.json({balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu'}));
 app.get('/api/wallet/balance',(req,res)=>res.json({balance:db.balance}));
 
@@ -37,7 +37,7 @@ const SMEPLUG_PLANS = {
   '169': {code:'169', cost:0, name:'MTN 50MB Share'},
   '170': {code:'170', cost:0, name:'MTN 100MB Share'},
 };
-async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v161 - needs different SIM'}; if(false){
+async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v162 - needs different SIM'}; if(false){
   const key = smeplugKey();
   if(!key) return {ok:false, message:'SMEPlug key missing in Render'};
   const p = SMEPLUG_PLANS[String(planCode)] || SMEPLUG_PLANS['4'];
@@ -68,7 +68,7 @@ app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v161', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v162', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -209,16 +209,10 @@ app.post('/api/buy', async (req,res)=>{
   // NOTE: Keep your existing ClubKonnect/Husmo logic in production - this v130 adds SMEPlug as final fallback before refund.
   // For now, attempt SMEPlug directly for Code 4 / 2 / 10 (Share plans) - it is Wallet=Yes, no SIM needed.
   try{
-    const hm = await husmoBuy({phone, planCode});
-    if(hm.ok){ order.provider='Husmo'; order.husmo=hm.raw; writeDB(db); return res.json({status:true, message:'Success via Husmo', balance:db.balance, ref:order.ref, provider:'Husmo'}); }
-    const sme = await smeplugBuy({phone, planCode});
-    if(sme.ok){
-      order.provider='SMEPlug'; order.smeplug=sme.raw; writeDB(db);
-      return res.json({status:true, message:'Success via SMEPlug '+ (sme.plan?.name||''), balance:db.balance, ref:order.ref, provider:'SMEPlug'});
-    }
-    // SMEPlug failed -> auto-refund, do NOT keep money
-    refund(order, 'Husmo failed: '+hm.message+' | SMEPlug failed: '+sme.message);
-    return res.json({status:false, message:'Husmo failed: '+hm.message+' | SMEPlug failed: '+sme.message+' | Auto-refunded ₦'+amount+'. Balance back to ₦'+db.balance, balance:db.balance, ref:order.ref, refunded:true, smeplug_error:sme.message});
+    const cp = await cheapBuy({phone, planCode});
+    if(cp.ok){ order.provider='CheapDataSales'; writeDB(db); return res.json({status:true, message:'Success via CheapDataSales', balance:db.balance, ref:order.ref, provider:'CheapDataSales'}); }
+    refund(order, 'CheapDataSales failed: '+cp.message);
+    return res.json({status:false, message:'CheapDataSales failed: '+cp.message+' | Auto-refunded ₦'+amount+'. Balance back to ₦'+db.balance, balance:db.balance, ref:order.ref, refunded:true});
   }catch(e){
     refund(order, 'Error: '+e.message);
     return res.json({status:false, message:'Failed - auto-refunded ₦'+amount, balance:db.balance, ref:order.ref, refunded:true});
@@ -229,7 +223,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v161 PERSISTENCE FIX ---
+// --- v162 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -291,7 +285,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v161 persistence ON');
+    console.log('DATATECH v162 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -306,7 +300,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v161: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v162: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -330,7 +324,7 @@ app.get('/api/me', (req,res)=>{
 });
 
 
-// v161 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v162 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
