@@ -1,4 +1,4 @@
-// DATATECH VTU v136 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v137 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -14,9 +14,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v136: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v137: index:false so serveIndex patch always runs
 
-const VERSION='v136';
+const VERSION='v137';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -131,7 +131,7 @@ app.post('/api/buy', async (req,res)=>{
   const order = {ref:'DT-'+Date.now(), amount, phone, planCode, created:Date.now(), refunded:false, provider:null};
   db.orders.push(order); writeDB(db);
 
-  // v136: Try Husmo FIRST for Code 4 (plan 262 = 1GB SME2 N266), then SMEPlug. This fixes "all failed" when SMEPlug wallet is 0.
+  // v137: Try Husmo FIRST for Code 4 (plan 262 = 1GB SME2 N266), then SMEPlug. This fixes "all failed" when SMEPlug wallet is 0.
   if(planCode==='4'){
     try{
       const hToken = process.env.HUSMO_TOKEN||'';
@@ -168,7 +168,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v136 PERSISTENCE FIX ---
+// --- v137 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -225,7 +225,7 @@ const PERSIST_SCRIPT = `<script>
         });
       }catch(e){}
     },1000);
-    console.log('DATATECH v136 fix ON');
+    console.log('DATATECH v137 fix ON');
   }catch(e){}
 })();
 </script>`;
@@ -240,14 +240,14 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v136: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v137: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
 app.get('/api/user', (req,res)=>res.json({status:true, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', balance:db.balance}));
 
 
-// v136: ORIGINAL DESIGN KEEP - only server fix. Original frontend expects saved-records endpoints.
+// v137: ORIGINAL DESIGN KEEP - only server fix. Original frontend expects saved-records endpoints.
 // Catch any /api/* that frontend may call for records/balance and return backend truth (937) so it never shows 0.
 app.get('/api/records', (req,res)=>res.json({status:true, ok:true, balance:db.balance, wallet:db.balance, records:db.orders.slice(-20), orders:db.orders.slice(-20)}));
 app.get('/api/saved-records', (req,res)=>res.json({status:true, ok:true, balance:db.balance, wallet:db.balance, records:db.orders.slice(-20)}));
