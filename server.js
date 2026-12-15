@@ -1,4 +1,4 @@
-// DATATECH VTU v115 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v116 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v115 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v116 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,7 +224,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v115', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v116', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -551,13 +551,20 @@ app.get('/api/debug-plans', async (req,res)=>{
   return res.json({ok:true, ckUserPresent:!!ckUser, ckKeyPresent:!!ckKey, diag:__plansDiag});
 });
 
-// ---- v111: Husmo second provider - diagnostic + live plans (no charge yet) ----
-// Keys are in Render .env as HUSMO_* - we NEVER print values, only present/missing.
-// Same scan pattern as ClubKonnect: any env starting with HUSMO_
-function getHusmoCreds(){ let user='', key='', token=''; for(const k of Object.keys(process.env)){ if(!k.toUpperCase().startsWith('HUSMO')) continue; const v=String(process.env[k]||'').trim(); if(!v) continue; const ku=k.toUpperCase(); if(ku.includes('USER')||ku.endsWith('_U')||ku.endsWith('_USERNAME')) user=v; else if(ku.includes('TOKEN')) token=v; else if(ku.includes('API')||ku.includes('KEY')||ku.endsWith('_A')) key=v; } if(!user) user=process.env.HUSMO_USERNAME||process.env.HUSMO_USER||''; if(!key) key=process.env.HUSMO_API_KEY||process.env.HUSMO_KEY||''; if(!token) token=process.env.HUSMO_TOKEN||''; return {user, key, token, keyNames: Object.keys(process.env).filter(k=>k.toUpperCase().startsWith('HUSMO')).map(k=>k.replace(/./g,'*').slice(0,4)+k.slice(-4))}; }
-async function tryHusmoPlans(){ const {user,key,token}=getHusmoCreds(); const auth = token || key || ''; const tries = [ 'https://husmodataapi.com/api/plans', 'https://husmodataapi.com/api/v1/plans', 'https://husmodataapi.com/api/data/plans', 'https://husmodataapi.com/api/dataplans', 'https://api.husmodataapi.com/plans', 'https://api.husmodataapi.com/api/plans', 'https://api.husmodataapi.com/v1/plans', 'https://husmodata.com/api/plans', 'https://husmodataapi.com/api/v2/plans', 'https://husmodataapi.com/api/user', 'https://husmodataapi.com/api-docs', 'https://husmodataapi.com/api/documentation', 'https://husmodataapi.com/api/data-plans', 'https://husmodataapi.com/api/bundles', 'https://husmodataapi.com/api/services', 'https://husmodataapi.com/api/wallet', 'https://husmodataapi.com/api/balance', 'https://husmodataapi.com/api/data', 'https://husmodataapi.com/api/airtime', 'https://husmodataapi.com/api/', 'https://husmodataapi.com/api/get-plans', 'https://husmodataapi.com/api/plan-list', 'https://husmodataapi.com/api/databundle', 'https://husmodataapi.com/api/data_bundle', 'https://husmodataapi.com/api/products', 'https://husmodataapi.com/api/networks', 'https://husmodataapi.com/api/data/plans/?network=1', 'https://husmodataapi.com/api/docs', 'https://husmodataapi.com/api/swagger', 'https://husmodataapi.com/api/redoc', 'https://husmodataapi.com/api/openapi.json', 'https://husmodataapi.com/api/schema', 'https://husmodataapi.com/api/documentation/', 'https://husmodataapi.com/docs', 'https://husmodataapi.com/api/topup', 'https://husmodataapi.com/api/buy', 'https://husmodataapi.com/api/buy-data', 'https://husmodata.com/api/user' ]; let results=[]; for(const url of tries){ try{ const headers={'Content-Type':'application/json'}; if(auth){ headers['Authorization']='Token '+auth; headers['X-API-Key']=auth; } if(user) headers['X-Username']=user; const r=await fetch(url,{headers}); const txt=await r.text(); let safe = txt.slice(0,1000).replace(/"password"\s*:\s*"[^"]*"/gi,'"password":"***"').replace(/"API"\s*:\s*"[^"]*"/gi,'"API":"***"').replace(/"api_key"\s*:\s*"[^"]*"/gi,'"api_key":"***"').replace(/"token"\s*:\s*"[^"]*"/gi,'"token":"***"').replace(/pbkdf2[^"\\]*/gi,'***'); results.push({url, http:r.status, sample:safe.slice(0,300)}); if(r.ok && txt.length>50 && (txt.includes('plan')||txt.includes('MTN')||txt.includes('data'))){ return {ok:true, url, sample:txt.slice(0,500).replace(/"password"[^,]*,/gi,'"password":"***",').replace(/"API"[^,]*,/gi,'"API":"***",'), results}; } }catch(e){ results.push({url, http:'fetch error', sample:e.message}); } } return {ok:false, results}; }
-app.get('/api/debug-husmo', async (req,res)=>{ const c=getHusmoCreds(); const hasUser=!!c.user, hasKey=!!c.key, hasToken=!!c.token; const envNames=Object.keys(process.env).filter(k=>k.toUpperCase().startsWith('HUSMO')); const probe=await tryHusmoPlans(); return res.json({ok:true, husmo:{hasUser, hasKey, hasToken, envVarCount:envNames.length, envVarNamesMasked: envNames.map(n=>n.slice(0,5)+'***'+n.slice(-3))}, probe}); });
-app.get('/api/husmo/plans', async (req,res)=>{ const probe=await tryHusmoPlans(); return res.json(probe); });
+// ---- v116: Husmo second provider - CORRECT endpoints from Husmo Postman docs ----
+// Docs: husmodataapi.com/documentation/ - Auth: "Authorization: Token <HUSMO_TOKEN>"
+// GET /api/user/ (works), GET /api/get/network/ (networks), GET /api/network/ (DATA plans),
+// POST /api/data/ {network, mobile_number, plan, Ported_number}, POST /api/topup/ {network, amount, mobile_number, Ported_number, airtime_type}
+// NEVER log token. Mask any token-like string in samples.
+function getHusmoCreds(){ let token=''; for(const k of Object.keys(process.env)){ if(k.toUpperCase().startsWith('HUSMO')){ const v=String(process.env[k]||'').trim(); if(v && (k.toUpperCase().includes('TOKEN')||k.toUpperCase().includes('KEY')||k.toUpperCase().includes('API'))) token=v; } } if(!token) token=process.env.HUSMO_TOKEN||process.env.HUSMO_API_KEY||''; return {token}; }
+function husmoHeaders(){ const {token}=getHusmoCreds(); return {'Content-Type':'application/json', 'Authorization':'Token '+token}; }
+function maskSecrets(txt){ return String(txt||'').replace(/Token\s+[A-Za-z0-9]+/g,'Token ***').replace(/66f2[A-Za-z0-9]+/g,'***').replace(/"password"\s*:\s*"[^"]*"/g,'"password":"***"').replace(/"API"\s*:\s*"[^"]*"/g,'"API":"***"'); }
+async function husmoGetNetworks(){ try{ const r=await fetch('https://husmodataapi.com/api/get/network/',{headers:husmoHeaders()}); const t=await r.text(); return {http:r.status, body: maskSecrets(t).slice(0,3000)}; }catch(e){ return {http:'error', body:e.message}; } }
+async function husmoGetPlans(){ try{ const r=await fetch('https://husmodataapi.com/api/network/',{headers:husmoHeaders()}); const t=await r.text(); return {http:r.status, body: maskSecrets(t).slice(0,6000)}; }catch(e){ return {http:'error', body:e.message}; } }
+async function husmoBuyData(networkId, phone, planId){ try{ const r=await fetch('https://husmodataapi.com/api/data/',{method:'POST', headers:husmoHeaders(), body:JSON.stringify({network:networkId, mobile_number:phone, plan:planId, Ported_number:true})}); const t=await r.text(); let j=null; try{ j=JSON.parse(t); }catch{} return {http:r.status, raw: maskSecrets(t).slice(0,1000), json:j}; }catch(e){ return {http:'error', raw:e.message}; } }
+app.get('/api/debug-husmo', async (req,res)=>{ const {token}=getHusmoCreds(); const hasToken=!!token; const nets=await husmoGetNetworks(); const plans=await husmoGetPlans(); return res.json({ok:true, husmo:{hasToken, auth:'Token (not Bearer)'}, networks:nets, plans:plans, hint:'GET /api/network/ is Get DATA Plans per Husmo docs. If plans.http=200, v117 will wire auto-fallback ClubKonnect->Husmo.'}); });
+app.get('/api/husmo/plans', async (req,res)=>{ return res.json(await husmoGetPlans()); });
+app.get('/api/husmo/networks', async (req,res)=>{ return res.json(await husmoGetNetworks()); });
 
 // ---- v92: POST /actions - frontend records API (records.list/create/replace) ----
 // Frontend calls POST "actions" {action:"records.list", args:{collection}} and expects {data:{records:[{id,value}]}} or {data:{id}}
@@ -575,7 +582,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v115', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v116', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -641,4 +648,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v115 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v116 running on '+PORT));
