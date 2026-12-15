@@ -1,4 +1,4 @@
-// DATATECH VTU v122 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v123 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v122 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v123 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,8 +224,9 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v122', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v123', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
+app.get('/api/version',(req,res)=>res.json({version:'v123', husmo:'dynamic-full-plans', sellFix:'code4->410', log:'DATATECH v123 running'}));
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}); });
@@ -665,7 +666,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v122', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v123', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
@@ -740,4 +741,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v116 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v123 running on '+PORT));
