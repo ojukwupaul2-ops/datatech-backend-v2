@@ -1,4 +1,4 @@
-// DATATECH VTU v126 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v127 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v126 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v127 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,9 +224,9 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v126', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v127', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
-app.get('/api/version',(req,res)=>res.json({version:'v126', husmo:'dynamic-full-plans', sellFix:'code4->410', log:'DATATECH v126 running'}));
+app.get('/api/version',(req,res)=>res.json({version:'v127', husmo:'dynamic-full-plans', sellFix:'code4->410', log:'DATATECH v127 running'}));
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}); });
@@ -601,7 +601,7 @@ async function husmoDynamicCandidates(sellPrice){
   if(p.http!==200) return {ok:false, message:'Husmo plans http '+p.http, candidates:[]};
   const all = extractHusmoPlans(p.body);
   // MTN only: network contains MTN or 1, or no network field (plans endpoint is per-network grouped)
-  const bad = ['DATA SHARE','DIRECT COUPON','COUPON'];
+  const bad = ['DATA SHARE']; // v127: do NOT block COUPON - SME2 down, need CORPORATE/GIFTING/AWOOF/COUPON as backup. Only DATA SHARE blocks (deducts, no deliver).
   const cands = all.filter(c=>{
     const lbl=(c.label+' '+c.type).toUpperCase();
     if(bad.some(b=>lbl.includes(b))) return false;
@@ -614,10 +614,14 @@ async function husmoDynamicCandidates(sellPrice){
     if(c.cost>=sellPrice) return false; // never buy at loss
     if(c.cost<=0) return false;
     return true;
-  }).sort((a,b)=>a.cost-b.cost);
+  }).sort((a,b)=>{
+    const ac=(a.label+' '+a.type).toUpperCase().includes('COUPON')?1:0;
+    const bc=(b.label+' '+b.type).toUpperCase().includes('COUPON')?1:0;
+    if(ac!==bc) return ac-bc;
+    return a.cost-b.cost; });
   // Dedupe by id
   const seen=new Set(); const uniq=cands.filter(c=>{ if(seen.has(c.id)) return false; seen.add(c.id); return true; });
-  return {ok:true, candidates:uniq.slice(0,8), total:all.length, sample:all.slice(0,3)};
+  return {ok:true, candidates:uniq.slice(0,12), total:all.length, sample:all.slice(0,3)};
 }
 async function husmoQueryData(txId){ try{ const r=await fetch('https://husmodataapi.com/api/data/'+encodeURIComponent(txId),{headers:husmoHeaders()}); const t=await r.text(); return {http:r.status, raw: maskSecrets(t).slice(0,800)}; }catch(e){ return {http:'error', raw:e.message}; } }
 app.get('/api/husmo/query/:id', async (req,res)=>{ return res.json(await husmoQueryData(req.params.id)); });
@@ -748,4 +752,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v126 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v127 running on '+PORT));
