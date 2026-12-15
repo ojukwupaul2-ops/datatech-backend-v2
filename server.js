@@ -1,4 +1,4 @@
-// DATATECH VTU v128 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v129 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v128 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v129 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,9 +224,9 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v128', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v129', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
-app.get('/api/version',(req,res)=>res.json({version:'v128', husmo:'dynamic-full-plans', sellFix:'code4->410', log:'DATATECH v128 running'}));
+app.get('/api/version',(req,res)=>res.json({version:'v129', husmo:'dynamic-full-plans', sellFix:'code4->410', log:'DATATECH v129 running'}));
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
 app.get('/api/wallet', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, wallet: db.balance, phone:'07044102707', name:'Ugochukwu Ojukwu'}); });
@@ -609,8 +609,9 @@ async function husmoDynamicCandidates(sellPrice){
   const cands = all.filter(c=>{
     const lbl=(c.label+' '+c.type).toUpperCase();
     if(bad.some(b=>lbl.includes(b))) return false;
-    // v124 STRICT: exact 1GB only - '2.1GB' contains '1GB' as substring, must exclude. Use word-boundary regex.
-    const is1GB = /(?:^|[^0-9.])1(\.0)?\s*GB(?:[^0-9]|$)/.test(lbl) || lbl.includes('1024MB') || lbl.includes('1024 MB');
+    // v129: 1GB OR 1GB+ upgrade (1.2GB, 1.5GB, 2GB) - customer gets MORE for same 410, you still profit if cost<410. Exclude 2.1GB+ Airtel-style mislabels handled by MTN-only filter.
+    const mGB = lbl.match(/(\d+(\.\d+)?)\s*GB/); const sizeGB = mGB ? parseFloat(mGB[1]) : (lbl.includes('1024MB')||lbl.includes('1024 MB') ? 1 : 0);
+    const is1GB = (sizeGB>=1 && sizeGB<=2) || lbl.includes('1024MB') || lbl.includes('1024 MB');
     if(!is1GB) return false;
     // v124 MTN ONLY: network must be MTN or 1. '3' in snap was Airtel 2.1GB, not MTN.
     const net=String(c.network||'').toUpperCase().trim();
@@ -756,4 +757,4 @@ app.post('/api/actions', (req,res)=>{ req.url='/actions'; app.handle(req,res); }
 
 
 app.get('/api/clubkonnect/callback', (req,res)=>{ console.log('ClubKonnect callback', req.query); res.json({ok:true}); });
-app.listen(PORT, ()=>console.log('DATATECH v128 running on '+PORT));
+app.listen(PORT, ()=>console.log('DATATECH v129 running on '+PORT));
