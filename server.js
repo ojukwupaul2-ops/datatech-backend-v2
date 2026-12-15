@@ -1,4 +1,4 @@
-// DATATECH VTU v153 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v154 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -14,9 +14,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v153: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v154: index:false so serveIndex patch always runs
 
-const VERSION='v153';
+const VERSION='v154';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -43,8 +43,7 @@ async function smeplugBuy({phone, planCode}){
   try{
     // Try v1/data then v1/data/purchase - SMEPlug uses Bearer token
     const bodies = [
-      {network:'MTN', plan:p.code, phone, plan_id:p.code, api_code:p.code, recipient:phone},
-      {network_id:1, plan_id:p.code, phone_number:phone},
+      {network:'MTN', network_id:1, plan:p.code, plan_id:p.code, api_code:p.code, data_plan:p.code, phone, phone_number:phone, recipient:phone, number:phone, msisdn:phone, beneficiary:phone},
     ];
     for(const body of bodies){
       for(const url of ['https://smeplug.com/api/v1/data/purchase','https://smeplug.ng/api/v1/data/purchase','https://smeplug.com/api/v1/data','https://smeplug.ng/api/v1/data','https://smeplug.com/api/data/']){
@@ -68,7 +67,7 @@ app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v153', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v154', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -139,7 +138,7 @@ async function husmoBuy({phone, planCode}){
   for(const url of hosts){
     try{
       const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 25000);
-      const r = await fetch(url,{method:'POST',headers:{'Authorization':'Token '+rawTok,'Content-Type':'application/json','Accept':'application/json','User-Agent':'DATATECH/1.0'},body:JSON.stringify({network:'MTN',plan,phone,plan_id:plan}),signal:ctl.signal});
+      let r=null; for(const ah of ['Token '+rawTok,'Bearer '+rawTok]){ r = await fetch(url,{method:'POST',headers:{'Authorization':ah,'Content-Type':'application/json','Accept':'application/json','User-Agent':'DATATECH/1.0'},body:JSON.stringify({network:'MTN',plan,phone,plan_id:plan}),signal:ctl.signal}); if(r.status!==401) break; }
       clearTimeout(to);
       const txt0 = await r.text().catch(()=> '');
       let j={}; try{ j=JSON.parse(txt0); }catch(e){ j={raw:txt0.slice(0,200)}; }
@@ -185,7 +184,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v153 PERSISTENCE FIX ---
+// --- v154 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -247,7 +246,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v153 persistence ON');
+    console.log('DATATECH v154 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -262,7 +261,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v153: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v154: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -286,7 +285,7 @@ app.get('/api/me', (req,res)=>{
 });
 
 
-// v153 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v154 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
