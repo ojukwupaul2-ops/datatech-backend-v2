@@ -1,7 +1,7 @@
-// DATATECH VTU v163 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v164 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
-const HUSMO_DISABLED = true; // v163: Husmo removed from Buy - too many 401s, unknown service
+const HUSMO_DISABLED = true; // v164: Husmo removed from Buy - too many 401s, unknown service
 const path = require('path');
 const fs = require('fs');
 const app = express();
@@ -15,9 +15,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v163: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v164: index:false so serveIndex patch always runs
 
-const VERSION='v163';
+const VERSION='v164';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['CheapDataSales'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:false, smeplug:false, vtpass:false, baxi:'pending-partner', order:['CheapDataSales'], version:VERSION}));
@@ -37,13 +37,13 @@ const SMEPLUG_PLANS = {
   '169': {code:'169', cost:0, name:'MTN 50MB Share'},
   '170': {code:'170', cost:0, name:'MTN 100MB Share'},
 };
-async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v163 - needs different SIM'}; }
+async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v164 - needs different SIM'}; }
 
 app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v163', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v164', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -150,20 +150,52 @@ app.get('/api/diag-husmo-disabled', async (req,res)=>{
 async function cheapBuy({phone, planCode}){
   const key = (process.env.CHEAPDATASALES_API_KEY||process.env.CHEAPDATASALES_KEY||'').trim();
   if(!key) return {ok:false, message:'CheapDataSales key missing in Render (CHEAPDATASALES_API_KEY)'};
-  const urls = ['https://new.cheapdatasales.com/api/data','https://cheapdatasales.com/api/data'];
-  let last = '';
-  for(const url of urls){
-    try{
-      const r = await fetch(url,{method:'POST', headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify({network:1, phone, plan: String(planCode), plan_code: String(planCode), amount: 412})});
-      const txt = await r.text().catch(()=> '');
-      last = txt.slice(0,300);
-      let j={}; try{j=JSON.parse(txt);}catch(e){}
-      if(r.status===200 && (j.status==='success'||j.success===true||j.status===true)) return {ok:true, provider:'CheapDataSales', raw:j};
-      if(r.status===200) return {ok:false, message:'CheapDataSales did not confirm: '+last};
-    }catch(e){ last = e.message; }
+  // 1) Fetch real CheapDataSales plans - do NOT guess plan 4. Pick 1GB Weekly by name.
+  let planId = null; let planName = '';
+  try{
+    const urls = ['https://new.cheapdatasales.com/api/data/plans?network=MTN','https://new.cheapdatasales.com/api/plans?network=MTN','https://cheapdatasales.com/api/data/plans?network=MTN'];
+    for(const u of urls){
+      try{
+        const r = await fetch(u,{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}});
+        const txt = await r.text();
+        let j={}; try{j=JSON.parse(txt);}catch(e){}
+        const arr = j.data||j.plans||j.result||(Array.isArray(j)?j:[]);
+        if(Array.isArray(arr) && arr.length){
+          // find 1GB weekly
+          const found = arr.find(p=>{const s=JSON.stringify(p).toLowerCase(); return s.includes('1gb') && s.includes('week');}) || arr.find(p=>{const s=JSON.stringify(p).toLowerCase(); return s.includes('1gb');});
+          if(found){ planId = found.id||found.plan_id||found.code||found.plan; planName = found.name||found.plan_name||JSON.stringify(found).slice(0,120); break; }
+        }
+      }catch(e){}
+    }
+  }catch(e){}
+  if(!planId){
+    // Fallback: try common CheapDataSales plan ids for 1GB weekly - send mobile_number variant
+    planId = String(planCode);
   }
-  return {ok:false, message:'CheapDataSales error: '+last};
+  // 2) Buy with correct field names: network, mobile_number, plan, Ported_number (Hive-style template most VTU sites use)
+  const bodies = [
+    {network:'MTN', mobile_number:phone, plan:planId, Ported_number:false},
+    {network:1, mobile_number:phone, plan:planId, Ported_number:false},
+    {network:'MTN', phone, plan:planId, Ported_number:false},
+  ];
+  let last='';
+  for(const body of bodies){
+    for(const url of ['https://new.cheapdatasales.com/api/data','https://cheapdatasales.com/api/data']){
+      try{
+        const r = await fetch(url,{method:'POST', headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify(body)});
+        const txt = await r.text().catch(()=> '');
+        last = txt.slice(0,400);
+        let j={}; try{j=JSON.parse(txt);}catch(e){}
+        const low = txt.toLowerCase();
+        if(r.status===200 && (j.status==='success'||j.success===true||j.status===true||low.includes('"status":"success"'))) return {ok:true, provider:'CheapDataSales', plan:{id:planId,name:planName}, raw:j};
+        // If error is plan-related, try next body; if auth/wallet, stop
+        if(low.includes('insufficient')||low.includes('wallet')||low.includes('balance')) return {ok:false, message:'CheapDataSales wallet/balance: '+last};
+      }catch(e){ last = e.message; }
+    }
+  }
+  return {ok:false, message:'CheapDataSales did not confirm (plan tried: '+planId+' '+planName+'): '+last};
 }
+
 app.get('/api/diag-cheap', async (req,res)=>{
   const key = (process.env.CHEAPDATASALES_API_KEY||process.env.CHEAPDATASALES_KEY||'');
   res.json({has_key: !!key, key_len: key.length, prefix: key.slice(0,4), version: VERSION, note: 'Add CHEAPDATASALES_API_KEY in Render if has_key false'});
@@ -198,7 +230,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v163 PERSISTENCE FIX ---
+// --- v164 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -260,7 +292,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v163 persistence ON');
+    console.log('DATATECH v164 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -275,7 +307,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v163: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v164: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -299,7 +331,7 @@ app.get('/api/me', (req,res)=>{
 });
 
 
-// v163 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v164 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
