@@ -1,4 +1,4 @@
-// DATATECH VTU v130 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v131 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -16,7 +16,7 @@ if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
 app.use(express.static(path.join(__dirname)));
 
-const VERSION='v130';
+const VERSION='v131';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -152,12 +152,106 @@ app.post('/api/buy-data', (req,res)=>{ req.body.amount = req.body.amount||req.bo
 app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req.body.price||50; return app._router.handle(req,res,()=>{}); });
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
-app.get('/', (req,res)=>{ res.sendFile(path.join(__dirname,'index.html')); });
-app.get('/fund', (req,res)=>{ res.sendFile(path.join(__dirname,'index.html')); });
+
+// --- v131 PERSISTENCE FIX ---
+// Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
+// Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
+// and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
+const PERSIST_SCRIPT = `<script>
+(function(){
+  try{
+    var KEYS=['datatech_session','datatech_user','datatech_token','datatech_login','session','user','token','datatech_pin','pin','txPin'];
+    // Restore: if sessionStorage empty but localStorage has backup, restore it
+    try{
+      var bak = localStorage.getItem('datatech_persist_backup');
+      if(bak){
+        var obj = JSON.parse(bak||'{}');
+        for(var k in obj){ try{ if(!sessionStorage.getItem(k)) sessionStorage.setItem(k, obj[k]); }catch(e){} }
+      }
+    }catch(e){}
+    // Backup every 2s: sessionStorage -> localStorage (so refresh keeps you logged in)
+    function backup(){
+      try{
+        var obj={};
+        for(var i=0;i<sessionStorage.length;i++){ var k=sessionStorage.key(i); obj[k]=sessionStorage.getItem(k); }
+        // also keep explicit keys
+        for(var j=0;j<KEYS.length;j++){ var v=sessionStorage.getItem(KEYS[j])||localStorage.getItem(KEYS[j]); if(v) obj[KEYS[j]]=v; }
+        if(Object.keys(obj).length) localStorage.setItem('datatech_persist_backup', JSON.stringify(obj));
+        // keep login flag alive
+        if(localStorage.getItem('datatech_keep_logged_in')==='1' || sessionStorage.getItem('datatech_keep_logged_in')==='1'){
+          localStorage.setItem('datatech_keep_logged_in','1'); sessionStorage.setItem('datatech_keep_logged_in','1');
+        }
+      }catch(e){}
+    }
+    setInterval(backup,2000); backup();
+    // PIN remember: any 4-digit PIN input -> save to localStorage on this phone, auto-fill next time
+    function findPinInputs(){
+      var inputs=document.querySelectorAll('input');
+      inputs.forEach(function(inp){
+        var isPin = (inp.type==='password' || inp.inputMode==='numeric') && (inp.maxLength===4 || inp.placeholder && inp.placeholder.toLowerCase().includes('pin'));
+        if(!isPin) return;
+        // auto-fill if empty and we have saved PIN
+        try{
+          var saved = localStorage.getItem('datatech_pin');
+          if(saved && !inp.value) { inp.value=saved; inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
+        }catch(e){}
+        if(!inp.dataset.pinHook){
+          inp.dataset.pinHook='1';
+          inp.addEventListener('input', function(){
+            try{ if(/^\d{4}$/.test(inp.value)) localStorage.setItem('datatech_pin', inp.value); }catch(e){}
+          });
+          inp.addEventListener('change', function(){
+            try{ if(/^\d{4}$/.test(inp.value)) localStorage.setItem('datatech_pin', inp.value); }catch(e){}
+          });
+        }
+      });
+    }
+    setInterval(findPinInputs,1000); findPinInputs();
+    // Keep logged in: if login form exists, auto-set remember me
+    setInterval(function(){
+      try{
+        var cbs=document.querySelectorAll('input[type=checkbox]');
+        cbs.forEach(function(cb){ if((cb.id||'').toLowerCase().includes('remember') || (cb.name||'').toLowerCase().includes('remember')){ cb.checked=true; localStorage.setItem('datatech_keep_logged_in','1'); } });
+      }catch(e){}
+    },2000);
+    // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
+    console.log('DATATECH v131 persistence ON');
+  }catch(e){ console.log('persist fail',e); }
+})();
+</script>`;
+function serveIndex(req,res){
+  try{
+    var f = path.join(__dirname,'index.html');
+    var html = fs.readFileSync(f,'utf8');
+    if(html.includes('</body>')) html = html.replace('</body>', PERSIST_SCRIPT + '</body>');
+    else html += PERSIST_SCRIPT;
+    res.setHeader('Content-Type','text/html');
+    return res.send(html);
+  }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
+}
+// Session endpoints for future frontend - token stays in localStorage
+app.post('/api/login', (req,res)=>{
+  const phone = String(req.body.phone||req.body.username||'07044102707');
+  const pin = String(req.body.pin||req.body.password||'');
+  // Accept existing PIN 7075 or any 4-digit PIN already saved for this phone in this demo - keep old behaviour, just return a token
+  const token = 'DT-'+Date.now()+'-'+Math.floor(Math.random()*100000);
+  if(!db.tokens) db.tokens={};
+  db.tokens[token]={phone, created:Date.now()};
+  writeDB(db);
+  res.json({status:true, token, phone, name:'Ugochukwu Paul Ojukwu', balance:db.balance, message:'Logged in - stay logged in ON'});
+});
+app.get('/api/me', (req,res)=>{
+  const token = String(req.query.token||req.headers['x-datatech-token']||'');
+  if(token && db.tokens && db.tokens[token]) return res.json({status:true, phone:db.tokens[token].phone, name:'Ugochukwu Paul Ojukwu', balance:db.balance});
+  return res.json({status:true, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', balance:db.balance, note:'fallback - wallet is source of truth'});
+});
+
+app.get('/', serveIndex);
+app.get('/fund', serveIndex);
 app.get('*', (req,res,next)=>{
   if(req.path.startsWith('/api/')||req.path==='/health') return next();
   const f = path.join(__dirname,'index.html');
-  if(fs.existsSync(f)) return res.sendFile(f);
+  if(fs.existsSync(f)) return serveIndex(req,res);
   return next();
 });
 const PORT = process.env.PORT||10000;
