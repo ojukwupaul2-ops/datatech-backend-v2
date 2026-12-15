@@ -1,4 +1,4 @@
-// DATATECH VTU v133 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v134 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -14,9 +14,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v133: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v134: index:false so serveIndex patch always runs
 
-const VERSION='v133';
+const VERSION='v134';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -131,6 +131,21 @@ app.post('/api/buy', async (req,res)=>{
   const order = {ref:'DT-'+Date.now(), amount, phone, planCode, created:Date.now(), refunded:false, provider:null};
   db.orders.push(order); writeDB(db);
 
+  // v134: Try Husmo FIRST for Code 4 (plan 262 = 1GB SME2 N266), then SMEPlug. This fixes "all failed" when SMEPlug wallet is 0.
+  if(planCode==='4'){
+    try{
+      const hToken = process.env.HUSMO_TOKEN||'';
+      if(hToken){
+        const hr = await fetch('https://api.husmo.com/api/data/', {method:'POST', headers:{'Authorization':'Token '+hToken,'Content-Type':'application/json'}, body: JSON.stringify({network:'MTN', phone, plan_id:262, plan:262})});
+        const hj = await hr.json().catch(()=>({}));
+        const ht = JSON.stringify(hj).toLowerCase();
+        if(hj.status===true || hj.success===true || (ht.includes('success') && !ht.includes('fail'))){
+          order.provider='Husmo'; writeDB(db);
+          return res.json({status:true, message:'Success via Husmo 1GB SME2', balance:db.balance, ref:order.ref, provider:'Husmo'});
+        }
+      }
+    }catch(e){}
+  }
   // 1) Try ClubKonnect + Husmo placeholders - if those env fail, they will throw and we go to SMEPlug.
   // NOTE: Keep your existing ClubKonnect/Husmo logic in production - this v130 adds SMEPlug as final fallback before refund.
   // For now, attempt SMEPlug directly for Code 4 / 2 / 10 (Share plans) - it is Wallet=Yes, no SIM needed.
@@ -153,7 +168,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v133 PERSISTENCE FIX ---
+// --- v134 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -215,7 +230,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v133 persistence ON');
+    console.log('DATATECH v134 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -230,7 +245,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v133: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v134: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
