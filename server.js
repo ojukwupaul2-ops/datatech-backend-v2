@@ -1,4 +1,4 @@
-// DATATECH VTU v142 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v151 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -14,9 +14,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v142: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v151: index:false so serveIndex patch always runs
 
-const VERSION='v142';
+const VERSION='v151';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -49,7 +49,7 @@ async function smeplugBuy({phone, planCode}){
     for(const body of bodies){
       for(const url of ['https://smeplug.com.ng/api/v1/data','https://smeplug.com.ng/api/v1/data/purchase','https://api.smeplug.com.ng/api/v1/data']){
         try{
-          const r = await fetch(url,{method:'POST', headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'}, body:JSON.stringify(body)});
+          const ctl2 = new AbortController(); const to2 = setTimeout(()=>ctl2.abort(), 25000); const r = await fetch(url,{method:'POST', headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json','User-Agent':'DATATECH/1.0'}, body:JSON.stringify(body), signal:ctl2.signal}); clearTimeout(to2);
           const j = await r.json().catch(()=>({})); globalThis.__lastSme = JSON.stringify(j).slice(0,300) + ' HTTP:' + r.status;
           const txt = JSON.stringify(j).toLowerCase();
           if(j.status===true || j.success===true || j.status==='success' || txt.includes('success') && !txt.includes('fail')){
@@ -57,7 +57,7 @@ async function smeplugBuy({phone, planCode}){
           }
           // if error is about endpoint, try next; if insufficient balance, stop
           if(txt.includes('insufficient')||txt.includes('wallet')&&txt.includes('low')) return {ok:false, message:'SMEPlug wallet low: '+JSON.stringify(j).slice(0,200), raw:j};
-        }catch(e){ globalThis.__lastSme = 'fetch error: ' + (e.message||'').slice(0,200); }
+        }catch(e){ globalThis.__lastSme = 'fetch error: ' + (e.message||'') + ' cause:' + (e.cause&&e.cause.code?e.cause.code:(e.cause||'')); }
       }
     }
     return {ok:false, message:'SMEPlug did not confirm. Last response: ' + (globalThis.__lastSme || 'no response')};
@@ -68,7 +68,7 @@ app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com.ng/api/v1/balance',{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v142', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v151', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -134,15 +134,21 @@ async function husmoBuy({phone, planCode}){
   if(!rawTok) return {ok:false, message:'Husmo token missing in Render'};
   const map = {'2':'261','4':'262','10':'262','425':'263'};
   const plan = map[String(planCode)]||'262';
-  try{
-    const r = await fetch('https://api.husmo.com/api/data/',{method:'POST',headers:{'Authorization':'Token '+rawTok,'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({network:'MTN',plan,phone,plan_id:plan})});
-    const txt0 = await r.text().catch(()=> '');
-    let j={}; try{ j=JSON.parse(txt0); }catch(e){ j={raw:txt0.slice(0,200)}; }
-    const txt = JSON.stringify(j).toLowerCase();
-    if(j.status===true||j.success===true||(txt.includes('success')&&!txt.includes('fail'))) return {ok:true, raw:j};
-    // NEVER include token in error
-    return {ok:false, message:'Husmo HTTP '+r.status+': '+JSON.stringify(j).slice(0,300)};
-  }catch(e){ return {ok:false, message:'Husmo fetch failed: '+(e.message||'').replace(String(process.env.HUSMO_TOKEN||''),'[TOKEN]')}; }
+  const hosts = ['https://api.husmo.com/api/data/','https://husmo.com/api/data/','https://api.husmo.com/api/v1/data/'];
+  let lastErr = 'no attempt';
+  for(const url of hosts){
+    try{
+      const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 25000);
+      const r = await fetch(url,{method:'POST',headers:{'Authorization':'Token '+rawTok,'Content-Type':'application/json','Accept':'application/json','User-Agent':'DATATECH/1.0'},body:JSON.stringify({network:'MTN',plan,phone,plan_id:plan}),signal:ctl.signal});
+      clearTimeout(to);
+      const txt0 = await r.text().catch(()=> '');
+      let j={}; try{ j=JSON.parse(txt0); }catch(e){ j={raw:txt0.slice(0,200)}; }
+      const txt = JSON.stringify(j).toLowerCase();
+      if(j.status===true||j.success===true||(txt.includes('success')&&!txt.includes('fail'))) return {ok:true, raw:j};
+      return {ok:false, message:'Husmo '+url+' HTTP '+r.status+': '+JSON.stringify(j).slice(0,300)};
+    }catch(e){ lastErr = (e.message||'') + ' cause:' + (e.cause&&e.cause.code?e.cause.code:(e.cause||'')); }
+  }
+  return {ok:false, message:'Husmo fetch failed: '+String(lastErr).slice(0,300)};
 }
 app.post('/api/buy', async (req,res)=>{
   const amount = Number(req.body.amount||req.body.price||0);
@@ -179,7 +185,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v142 PERSISTENCE FIX ---
+// --- v151 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -220,7 +226,7 @@ const PERSIST_SCRIPT = `<script>
         try{
           var saved = localStorage.getItem('datatech_pin');
           if(saved && !inp.value) { inp.value=saved; inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
-        }catch(e){ globalThis.__lastSme = 'fetch error: ' + (e.message||'').slice(0,200); }
+        }catch(e){ globalThis.__lastSme = 'fetch error: ' + (e.message||'') + ' cause:' + (e.cause&&e.cause.code?e.cause.code:(e.cause||'')); }
         if(!inp.dataset.pinHook){
           inp.dataset.pinHook='1';
           inp.addEventListener('input', function(){
@@ -241,7 +247,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v142 persistence ON');
+    console.log('DATATECH v151 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -256,7 +262,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v142: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v151: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -280,7 +286,7 @@ app.get('/api/me', (req,res)=>{
 });
 
 
-// v142 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v151 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
