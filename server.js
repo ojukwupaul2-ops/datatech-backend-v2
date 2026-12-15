@@ -1,4 +1,4 @@
-// DATATECH VTU v117 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
+// DATATECH VTU v118 - PERMANENT DATABASE (Supabase Postgres) + AUTO CREDIT + NO VERIFY BUTTON
 // Balance 1400. Do NOT verify T1797153400383332 again.
 // If DATABASE_URL set in Render, balance saves in Supabase forever. Phone lost, Render restart - balance still dey.
 const express = require('express');
@@ -71,7 +71,7 @@ const INJECT = `<script>
   setTimeout(start, 2000); setInterval(function(){ sync(); hideVerifyBtns(); }, 800);
 })();
 </script></body>`;
-function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v117 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
+function sendIndex(req,res){ var f=path.join(__dirname,'index.html'); if(!fs.existsSync(f)) return res.send('DATATECH VTU v118 running. Upload index.html.'); var html=fs.readFileSync(f,'utf8'); html=html.split('₦0.00').join('₦'+Number(db.balance).toLocaleString()+'.00'); if(html.indexOf('dt-bank-box')===-1 && html.indexOf('</body>')!==-1) html=html.replace('</body>', INJECT); res.setHeader('Content-Type','text/html; charset=utf-8'); res.setHeader('Cache-Control','no-cache, no-store, must-revalidate'); res.send(html); }
 app.post('/api/bank-transfer', async (req,res)=>{
   var amt = Number(req.body.amount||0);
   var secret = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET || '';
@@ -224,7 +224,7 @@ app.get('/api/refund-872507', (req,res)=>{
     return res.json({status:true, message:'Refunded 299 for DT-872507 - ClubKonnect Refunded', balance: db.balance});
   }catch(e){ return res.json({status:false, message: e.message}); }
 });
-app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v117', balance: db.balance, permanent_db: !!pgPool}));
+app.get('/health', (req,res)=>res.json({ok:true, service:'DATATECH VTU v118', balance: db.balance, permanent_db: !!pgPool}));
 app.get('/api/fix-balance', async (req,res)=>{ if(pgPool){ await loadFromPostgres(); } res.json({fixed:true, balance: db.balance}); });
 app.get('/api/debug-balance', async (req,res)=>{ if((!db.balance || db.balance===0) && pgPool){ await loadFromPostgres(); } res.json({balance: db.balance, permanent_db: !!pgPool, used_refs_count: Object.keys(db.usedRefs||{}).length}); });
 app.get('/api/providers', (req,res)=>res.json({clubkonnect:true, vtpass:false, smeplug:false, dedicated_nuban:'not_assigned', order:['ClubKonnect','VTPass','SmePlug','CheapDataSales']}));
@@ -571,26 +571,34 @@ async function husmoBuyData(networkId, phone, planId){ try{ const r=await fetch(
 // Snap proved: MTN network=1, 1GB/7d DIRECT COUPON plan 292 cost 221, 1GB/30d SME2 plan 266 cost 266.
 // Customer still pays DATATECH price (412 / 563). Husmo cost comes from Husmo wallet (1618), profit stays.
 // Networks endpoint returns 500, so we do NOT use /api/get/network/ - MTN=1 is taken from plans.
-function husmoPlanFor(planCode, amount){
+function husmoPlansFor(planCode, amount){
   const c=String(planCode||'').trim(); const a=Number(amount||0);
-  if(c==='4'||a===412||a===410) return {id:'292', label:'Husmo 1GB 7days DIRECT COUPON', cost:221};
-  if(c==='10'||a===563||a===565) return {id:'266', label:'Husmo 1GB 30days SME2', cost:266};
-  if(c==='20'||a===800) return {id:'292', label:'Husmo 1GB 7days DIRECT COUPON (instead of expensive DIRECT)', cost:221};
-  // Generic MTN 1GB fallback - cheapest 7-day 1GB found in snap
-  return {id:'292', label:'Husmo 1GB 7days DIRECT COUPON', cost:221};
+  // v118: CHAIN, only PROFITABLE plans. Never buy at loss.
+  // Code 4 / 412: 292 (221) -> 459 (370). 463 (430) and 109 (735) are LOSS, excluded.
+  if(c==='4'||a===412||a===410||a===411) return [{id:'292', label:'Husmo 1GB 7days DIRECT COUPON', cost:221},{id:'459', label:'Husmo 1GB 7days DATA SHARE', cost:370}];
+  // Code 10 / 563: 266 (266) -> 263 (522, profit 41). 51 (720) is LOSS, excluded.
+  if(c==='10'||a===563||a===565) return [{id:'266', label:'Husmo 1GB 30days SME2', cost:266},{id:'263', label:'Husmo 1GB 30days SME2', cost:522}];
+  if(c==='20'||a===800) return [{id:'459', label:'Husmo 1GB 7days DATA SHARE (instead of expensive DIRECT)', cost:370}];
+  return [{id:'459', label:'Husmo 1GB 7days DATA SHARE', cost:370}];
 }
 async function husmoTryData(phone, netRaw, planCode, amount){
   if(String(netRaw||'').toUpperCase()!=='MTN') return {ok:false, message:'Husmo fallback only mapped for MTN.'};
   const {token}=getHusmoCreds(); if(!token) return {ok:false, message:'HUSMO_TOKEN not set in Render.'};
-  const m=husmoPlanFor(planCode, amount);
-  const r=await husmoBuyData(1, String(phone).replace(/\D/g,''), m.id);
-  const txt=String(r.raw||''); const j=r.json||{};
-  const low=txt.toLowerCase();
-  if(r.http===200||r.http===201){
-    if(low.includes('insufficient')||low.includes('failed')||low.includes('"status":false')||low.includes('"status":"failed"')) return {ok:false, message:'Husmo rejected: '+txt.slice(0,250)};
-    return {ok:true, orderid: j.id||j.orderid||j.reference||('HUSMO-'+Date.now()), message:'Husmo '+m.label+' delivered', husmoPlan:m.id, husmoCost:m.cost};
+  const list=husmoPlansFor(planCode, amount);
+  let lastMsg='';
+  for(const m of list){
+    const r=await husmoBuyData(1, String(phone).replace(/\D/g,''), m.id);
+    const txt=String(r.raw||''); const j=r.json||{}; const low=txt.toLowerCase();
+    console.log('v118 Husmo try', m.id, r.http, txt.slice(0,200));
+    if(r.http===200||r.http===201){
+      if(low.includes('insufficient')||low.includes('"status":false')||low.includes('"status":"failed"')){ lastMsg='Husmo '+m.id+' rejected: '+txt.slice(0,200); continue; }
+      return {ok:true, orderid: j.id||j.orderid||j.reference||('HUSMO-'+Date.now()), message:'Husmo '+m.label+' delivered', husmoPlan:m.id, husmoCost:m.cost};
+    }
+    lastMsg='Husmo '+m.id+' http '+r.http+': '+txt.slice(0,200);
+    // If "not available", try next plan in chain. If other error (e.g. insufficient wallet), stop - next will fail same way.
+    if(!low.includes('not available') && !low.includes('not avaliable') && !low.includes('unavailable')) break;
   }
-  return {ok:false, message:'Husmo http '+r.http+': '+txt.slice(0,250)};
+  return {ok:false, message:lastMsg||'Husmo chain failed'};
 }
 app.get('/api/debug-husmo', async (req,res)=>{ const {token}=getHusmoCreds(); const hasToken=!!token; const nets=await husmoGetNetworks(); const plans=await husmoGetPlans(); return res.json({ok:true, husmo:{hasToken, auth:'Token (not Bearer)'}, networks:nets, plans:plans, hint:'GET /api/network/ is Get DATA Plans per Husmo docs. If plans.http=200, v117 will wire auto-fallback ClubKonnect->Husmo.'}); });
 app.get('/api/husmo/plans', async (req,res)=>{ return res.json(await husmoGetPlans()); });
@@ -612,7 +620,7 @@ app.post('/actions', async (req,res)=>{
       // v103: return LIVE ClubKonnect plans (all types), not just fallback Same+Daily
       if(colName==='datatech_live_plans_v73'){
         const live = await getLivePlans();
-        if(live) return res.json({data:{records:[{id:'live-plans-v117', value: live}]}});
+        if(live) return res.json({data:{records:[{id:'live-plans-v118', value: live}]}});
         // if live fetch fails, fall through to stored/empty -> frontend uses fallback l4
       }
       __seedWallet();
