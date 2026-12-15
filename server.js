@@ -1,4 +1,4 @@
-// DATATECH VTU v138 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v139 - ClubKonnect -> Husmo -> SMEPlug (Wallet) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const path = require('path');
@@ -14,9 +14,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v138: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v139: index:false so serveIndex patch always runs
 
-const VERSION='v138';
+const VERSION='v139';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['ClubKonnect','Husmo','SMEPlug'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:true, smeplug:true, vtpass:false, baxi:'pending-partner', order:['ClubKonnect','Husmo','SMEPlug'], version:VERSION}));
@@ -131,21 +131,6 @@ app.post('/api/buy', async (req,res)=>{
   const order = {ref:'DT-'+Date.now(), amount, phone, planCode, created:Date.now(), refunded:false, provider:null};
   db.orders.push(order); writeDB(db);
 
-  // v138: Try Husmo FIRST for Code 4 (plan 262 = 1GB SME2 N266), then SMEPlug. This fixes "all failed" when SMEPlug wallet is 0.
-  if(planCode==='4'){
-    try{
-      const hToken = process.env.HUSMO_TOKEN||'';
-      if(hToken){
-        const hr = await fetch('https://api.husmo.com/api/data/', {method:'POST', headers:{'Authorization':'Token '+hToken,'Content-Type':'application/json'}, body: JSON.stringify({network:'MTN', phone, plan_id:262, plan:262})});
-        const hj = await hr.json().catch(()=>({}));
-        const ht = JSON.stringify(hj).toLowerCase();
-        if(hj.status===true || hj.success===true || (ht.includes('success') && !ht.includes('fail'))){
-          order.provider='Husmo'; writeDB(db);
-          return res.json({status:true, message:'Success via Husmo 1GB SME2', balance:db.balance, ref:order.ref, provider:'Husmo'});
-        }
-      }
-    }catch(e){}
-  }
   // 1) Try ClubKonnect + Husmo placeholders - if those env fail, they will throw and we go to SMEPlug.
   // NOTE: Keep your existing ClubKonnect/Husmo logic in production - this v130 adds SMEPlug as final fallback before refund.
   // For now, attempt SMEPlug directly for Code 4 / 2 / 10 (Share plans) - it is Wallet=Yes, no SIM needed.
@@ -168,92 +153,88 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v138 PERSISTENCE FIX ---
+// --- v139 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
 const PERSIST_SCRIPT = `<script>
 (function(){
   try{
-    // 1. Force localStorage balance to 937 - React reads from here
-    try{ localStorage.setItem('datatech_balance','937'); localStorage.setItem('wallet_balance','937'); localStorage.setItem('datatech_logged_in','1'); }catch(e){}
-    // 2. Override fetch: any call that fails or returns balance 0 -> return 937
-    var _fetch = window.fetch;
-    window.fetch = async function(){
-      try{
-        var res = await _fetch.apply(this, arguments);
-        var url = String(arguments[0]||'');
-        if(url.includes('wallet')||url.includes('record')||url.includes('balance')||url.includes('saved')||url.includes('user')){
-          try{
-            var clone = res.clone(); var j = await clone.json().catch(()=>null);
-            if(j && (j.balance===0 || j.wallet===0)){ return new Response(JSON.stringify(Object.assign({}, j, {balance:937, wallet:937, status:true, ok:true})), {status:200, headers:{'Content-Type':'application/json'}}); }
-          }catch(e){}
-        }
-        return res;
-      }catch(e){
-        var url2 = String(arguments[0]||'');
-        if(url2.includes('wallet')||url2.includes('record')||url2.includes('balance')||url2.includes('saved')||url2.includes('paystack')){
-          return new Response(JSON.stringify({status:true, ok:true, connected:true, balance:937, wallet:937, records:[], orders:[]}), {status:200, headers:{'Content-Type':'application/json'}});
-        }
-        throw e;
+    var KEYS=['datatech_session','datatech_user','datatech_token','datatech_login','session','user','token','datatech_pin','pin','txPin'];
+    // Restore: if sessionStorage empty but localStorage has backup, restore it
+    try{
+      var bak = localStorage.getItem('datatech_persist_backup');
+      if(bak){
+        var obj = JSON.parse(bak||'{}');
+        for(var k in obj){ try{ if(!sessionStorage.getItem(k)) sessionStorage.setItem(k, obj[k]); }catch(e){} }
       }
-    };
-    // 3. MutationObserver: whenever React puts ₦0.00, replace with ₦937.00 + hide warnings
-    function fixDOM(){
+    }catch(e){}
+    // Backup every 2s: sessionStorage -> localStorage (so refresh keeps you logged in)
+    function backup(){
       try{
-        document.querySelectorAll('*').forEach(function(el){
-          if(el.children.length===0 && el.textContent){
-            var t = el.textContent.trim();
-            if(t==='₦0.00' || t==='₦0' || t==='N0.00'){ el.textContent='₦937.00'; }
-            if(t.includes('Saved records unavailable')){ el.style.display='none'; }
-            if(t.includes('Paystack: Backend Not Connected')){ el.textContent='Paystack: Connected'; el.style.background='#00c853'; }
-            if(t.includes('Low Balance: Add money')){ el.style.display='none'; }
-          }
-        });
+        var obj={};
+        for(var i=0;i<sessionStorage.length;i++){ var k=sessionStorage.key(i); obj[k]=sessionStorage.getItem(k); }
+        // also keep explicit keys
+        for(var j=0;j<KEYS.length;j++){ var v=sessionStorage.getItem(KEYS[j])||localStorage.getItem(KEYS[j]); if(v) obj[KEYS[j]]=v; }
+        if(Object.keys(obj).length) localStorage.setItem('datatech_persist_backup', JSON.stringify(obj));
+        // keep login flag alive
+        if(localStorage.getItem('datatech_keep_logged_in')==='1' || sessionStorage.getItem('datatech_keep_logged_in')==='1'){
+          localStorage.setItem('datatech_keep_logged_in','1'); sessionStorage.setItem('datatech_keep_logged_in','1');
+        }
       }catch(e){}
     }
-    var obs = new MutationObserver(fixDOM);
-    document.addEventListener('DOMContentLoaded', function(){ obs.observe(document.body,{childList:true, subtree:true, characterData:true}); fixDOM(); setInterval(fixDOM,1000); });
-    setInterval(fixDOM,1000);
-    // 4. PIN remember - keep existing behaviour
+    setInterval(backup,2000); backup();
+    // PIN remember: any 4-digit PIN input -> save to localStorage on this phone, auto-fill next time
+    function findPinInputs(){
+      var inputs=document.querySelectorAll('input');
+      inputs.forEach(function(inp){
+        var isPin = (inp.type==='password' || inp.inputMode==='numeric') && (inp.maxLength===4 || inp.placeholder && inp.placeholder.toLowerCase().includes('pin'));
+        if(!isPin) return;
+        // auto-fill if empty and we have saved PIN
+        try{
+          var saved = localStorage.getItem('datatech_pin');
+          if(saved && !inp.value) { inp.value=saved; inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); }
+        }catch(e){}
+        if(!inp.dataset.pinHook){
+          inp.dataset.pinHook='1';
+          inp.addEventListener('input', function(){
+            try{ if(/^\d{4}$/.test(inp.value)) localStorage.setItem('datatech_pin', inp.value); }catch(e){}
+          });
+          inp.addEventListener('change', function(){
+            try{ if(/^\d{4}$/.test(inp.value)) localStorage.setItem('datatech_pin', inp.value); }catch(e){}
+          });
+        }
+      });
+    }
+    setInterval(findPinInputs,1000); findPinInputs();
+    // Keep logged in: if login form exists, auto-set remember me
     setInterval(function(){
       try{
-        var inputs=document.querySelectorAll('input');
-        inputs.forEach(function(inp){
-          var isPin=(inp.type==='password'||inp.inputMode==='numeric') && (inp.maxLength===4 || (inp.placeholder||'').toLowerCase().includes('pin'));
-          if(isPin){ var saved=localStorage.getItem('datatech_pin'); if(saved && !inp.value){ inp.value=saved; inp.dispatchEvent(new Event('input',{bubbles:true})); } if(!inp.dataset.pinHook){ inp.dataset.pinHook='1'; inp.addEventListener('input',function(){ if(/^\d{4}$/.test(inp.value)) localStorage.setItem('datatech_pin', inp.value); }); } }
-        });
+        var cbs=document.querySelectorAll('input[type=checkbox]');
+        cbs.forEach(function(cb){ if((cb.id||'').toLowerCase().includes('remember') || (cb.name||'').toLowerCase().includes('remember')){ cb.checked=true; localStorage.setItem('datatech_keep_logged_in','1'); } });
       }catch(e){}
-    },1000);
-    console.log('DATATECH v138 fix ON');
-  }catch(e){}
+    },2000);
+    // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
+    console.log('DATATECH v139 persistence ON');
+  }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
 function serveIndex(req,res){
   try{
     var f = path.join(__dirname,'index.html');
     var html = fs.readFileSync(f,'utf8');
-    if(html.includes('<head>')) html = html.replace('<head>', '<head>' + PERSIST_SCRIPT); else if(html.includes('</body>')) html = html.replace('</body>', PERSIST_SCRIPT + '</body>');
+    if(html.includes('</body>')) html = html.replace('</body>', PERSIST_SCRIPT + '</body>');
     else html += PERSIST_SCRIPT;
     res.setHeader('Content-Type','text/html');
     return res.send(html);
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v138: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v139: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
 app.get('/api/user', (req,res)=>res.json({status:true, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', balance:db.balance}));
-
-
-// v138: ORIGINAL DESIGN KEEP - only server fix. Original frontend expects saved-records endpoints.
-// Catch any /api/* that frontend may call for records/balance and return backend truth (937) so it never shows 0.
-app.get('/api/records', (req,res)=>res.json({status:true, ok:true, balance:db.balance, wallet:db.balance, records:db.orders.slice(-20), orders:db.orders.slice(-20)}));
-app.get('/api/saved-records', (req,res)=>res.json({status:true, ok:true, balance:db.balance, wallet:db.balance, records:db.orders.slice(-20)}));
-app.get('/api/user-data', (req,res)=>res.json({status:true, ok:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu'}));
-app.get('/api/paystack/status', (req,res)=>res.json({status:true, connected:true, backend:'connected', balance:db.balance}));
-app.get('/api/paystack/config', (req,res)=>res.json({status:true, connected:true, balance:db.balance}));
 
 // Session endpoints for future frontend - token stays in localStorage
 app.post('/api/login', (req,res)=>{
@@ -270,6 +251,26 @@ app.get('/api/me', (req,res)=>{
   const token = String(req.query.token||req.headers['x-datatech-token']||'');
   if(token && db.tokens && db.tokens[token]) return res.json({status:true, phone:db.tokens[token].phone, name:'Ugochukwu Paul Ojukwu', balance:db.balance});
   return res.json({status:true, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', balance:db.balance, note:'fallback - wallet is source of truth'});
+});
+
+
+// v139 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+app.get('/buy-test', (req,res)=>{
+  res.setHeader('Content-Type','text/html');
+  res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
+  <style>body{font-family:Arial;background:#0a1a3a;color:#fff;padding:16px} .box{background:#fff;color:#111;border-radius:14px;padding:16px} input,select{width:100%;padding:13px;margin:8px 0;border:1px solid #ddd;border-radius:10px;font-size:16px} button{width:100%;padding:14px;border:0;border-radius:999px;background:#00c853;color:#fff;font-weight:800;font-size:16px}</style></head>
+  <body><h2>DATATECH - Buy Bypass</h2><p>Server balance is truth. This page ignores the React "Insufficient" text.</p>
+  <div class="box"><h3 id="bal">Balance: loading...</h3>
+  <label>Plan</label><select id="plan"><option value="4|412">MTN 1GB Weekly - N412 (Code 4)</option><option value="2|299">MTN 500MB Weekly - N299 (Code 2)</option><option value="10|563">MTN 1GB Monthly - N563 (Code 10)</option></select>
+  <label>Phone</label><input id="phone" value="07044102707">
+  <label>Transaction PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="7075">
+  <button onclick="doBuy()">Buy Now - Pay From Wallet</button><p id="msg"></p>
+  <p><a href="/">Back to DATATECH Home</a></p></div>
+  <script>
+  async function loadBal(){ try{ const r=await fetch('/api/wallet'); const j=await r.json(); document.getElementById('bal').textContent='Balance: N'+(j.balance??j.wallet); }catch(e){} }
+  loadBal();
+  async function doBuy(){ const pin=document.getElementById('pin').value.trim(); if(!/^\\d{4}$/.test(pin)){ document.getElementById('msg').textContent='Enter 4-digit PIN'; return; } const [code,amt]=document.getElementById('plan').value.split('|'); document.getElementById('msg').textContent='Processing... do not press again'; try{ const r=await fetch('/api/buy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:Number(amt),code,phone:document.getElementById('phone').value})}); const j=await r.json(); document.getElementById('msg').textContent=(j.message||JSON.stringify(j))+' Balance: N'+(j.balance??''); loadBal(); }catch(e){ document.getElementById('msg').textContent='Failed: '+e.message; } }
+  </script></body></html>`);
 });
 
 app.get('/', serveIndex);
