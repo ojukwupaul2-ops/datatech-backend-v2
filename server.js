@@ -1,7 +1,7 @@
-// DATATECH VTU v165 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v166 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
-const HUSMO_DISABLED = true; // v165: Husmo removed from Buy - too many 401s, unknown service
+const HUSMO_DISABLED = true; // v166: Husmo removed from Buy - too many 401s, unknown service
 const path = require('path');
 const fs = require('fs');
 const app = express();
@@ -15,9 +15,9 @@ let db = readDB();
 if(typeof db.balance !== 'number') db.balance = 937;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v165: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v166: index:false so serveIndex patch always runs
 
-const VERSION='v165';
+const VERSION='v166';
 app.get('/api/version',(req,res)=>res.json({version:VERSION, providers:['CheapDataSales'], smeplug_key: !!(process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API), husmo: !!process.env.HUSMO_TOKEN, clubkonnect: !!(process.env.CLUBKONNECT_USER_ID||process.env.CLUBKONNECT_API_KEY), balance:db.balance}));
 app.get('/health',(req,res)=>res.json({ok:true, service:'DATATECH VTU '+VERSION, balance:db.balance}));
 app.get('/api/providers',(req,res)=>res.json({clubkonnect:true, husmo:false, smeplug:false, vtpass:false, baxi:'pending-partner', order:['CheapDataSales'], version:VERSION}));
@@ -37,13 +37,13 @@ const SMEPLUG_PLANS = {
   '169': {code:'169', cost:0, name:'MTN 50MB Share'},
   '170': {code:'170', cost:0, name:'MTN 100MB Share'},
 };
-async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v165 - needs different SIM'}; }
+async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v166 - needs different SIM'}; }
 
 app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Bearer '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v165', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v166', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -147,9 +147,10 @@ app.get('/api/diag-husmo-disabled', async (req,res)=>{
 });
 
 
-// v165: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
+// v166: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
 const CHEAP_DIRECT = { '923':{name:'MTN 2GB 30DAYS', cost:1492.50, sell:1600}, '928':{name:'MTN 3.5GB 30DAYS', cost:2487.50, sell:2650}, '937':{name:'MTN 7GB 30DAYS', cost:3482.50, sell:3700}, '110':{name:'MTN 10GB 30DAYS', cost:4477.50, sell:4750}, '876':{name:'MTN 2.7GB 30DAYS', cost:1990, sell:2150}, '883':{name:'MTN 20GB 30DAYS', cost:7462.50, sell:7700} };
 async function cheapBuy({phone, planCode}){
+  if(CHEAP_SME[String(planCode)]){ const key=(process.env.CHEAPDATASALES_API_KEY||'').trim(); if(!key) return {ok:false, message:'CheapDataSales key missing'}; const body={network:'MTN', mobile_number:phone, plan:String(planCode), Ported_number:false}; let last=''; for(const url of ['https://new.cheapdatasales.com/api/data','https://cheapdatasales.com/api/data']){ try{ const r=await fetch(url,{method:'POST', headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify(body)}); const txt=await r.text().catch(()=> ''); last=txt.slice(0,400); let j={}; try{j=JSON.parse(txt);}catch(e){} if(r.status===200 && (j.status==='success'||j.success===true||txt.toLowerCase().includes('"status":"success"'))) return {ok:true, provider:'CheapDataSales', plan:CHEAP_SME[String(planCode)], raw:j}; if(txt.toLowerCase().includes('insufficient')||txt.toLowerCase().includes('wallet')) return {ok:false, message:'CheapDataSales wallet: '+last}; }catch(e){ last=e.message; } } return {ok:false, message:'CheapDataSales SME did not confirm (ID '+planCode+'): '+last}; }
   // If planCode is a Direct Gifting ID, use it directly - do NOT fetch/convert
   if(CHEAP_DIRECT[String(planCode)]){
     const key = (process.env.CHEAPDATASALES_API_KEY||'').trim();
@@ -250,7 +251,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v165 PERSISTENCE FIX ---
+// --- v166 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -312,7 +313,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v165 persistence ON');
+    console.log('DATATECH v166 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -327,7 +328,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v165: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v166: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -351,7 +352,7 @@ app.get('/api/me', (req,res)=>{
 });
 
 
-// v165 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v166 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
