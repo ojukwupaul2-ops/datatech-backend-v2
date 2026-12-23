@@ -1,7 +1,7 @@
-// DATATECH VTU v206 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v207 - CheapDataSales -> ClubKonnect ONLY (Husmo + SMEPlug removed) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
-const HUSMO_DISABLED = true; // v206: Husmo removed from Buy - too many 401s, unknown service
+const HUSMO_DISABLED = true; // v207: Husmo removed from Buy - too many 401s, unknown service
 const path = require('path');
 const fs = require('fs');
 const app = express();
@@ -20,9 +20,9 @@ app.get('/api/diag-balance',(req,res)=>res.json({version:VERSION,balance:db.bala
 if(typeof db.balance !== 'number') db.balance = 638;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
-app.use(express.static(path.join(__dirname), {index:false})); // v206: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v207: index:false so serveIndex patch always runs
 
-const VERSION='v206';
+const VERSION='v207';
 
 let lastRecordError='';
 app.post('/actions',(req,res)=>{try{const {action,args}=req.body||{}; if(!db.records)db.records={};
@@ -51,13 +51,13 @@ const SMEPLUG_PLANS = {
   '169': {code:'169', cost:0, name:'MTN 50MB Share'},
   '170': {code:'170', cost:0, name:'MTN 100MB Share'},
 };
-async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v206 - needs different SIM'}; }
+async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v207 - needs different SIM'}; }
 
 app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Token '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v206', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v207', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -161,11 +161,11 @@ app.get('/api/diag-husmo-disabled', async (req,res)=>{
 });
 
 
-// v206: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
+// v207: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
 const CHEAP_DIRECT = { '923':{name:'MTN 2GB 30DAYS', cost:1492.50, sell:1600}, '928':{name:'MTN 3.5GB 30DAYS', cost:2487.50, sell:2650}, '937':{name:'MTN 7GB 30DAYS', cost:3482.50, sell:3700}, '110':{name:'MTN 10GB 30DAYS', cost:4477.50, sell:4750}, '876':{name:'MTN 2.7GB 30DAYS', cost:1990, sell:2150}, '883':{name:'MTN 20GB 30DAYS', cost:7462.50, sell:7700} };
 const CHEAP_ALL = {'7':{network:'MTN', category:"MTN - SME", name:"MTN SME 1GB", cost:380, sell:412, profit:32},'8':{network:'MTN', category:"MTN - SME", name:"MTN SME 2GB", cost:900, sell:950, profit:50},'9':{network:'MTN', category:"MTN - SME", name:"MTN SME 5GB", cost:2250, sell:2430, profit:180},'279':{network:'MTN', category:"MTN - SME", name:"MTN SME 500MB", cost:280, sell:299, profit:19},'496':{network:'MTN', category:"MTN - SME", name:"MTN SME 3GB", cost:1350, sell:1450, profit:100},'509':{network:'MTN', category:"MTN - SME", name:"MTN SME 10GB", cost:4500, sell:4860, profit:360},'1002':{network:'MTN', category:"MTN - SME", name:"MTN SME 1GB MONTHLY", cost:520, sell:563, profit:43},'802':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 5GB Data share", cost:2200, sell:2380, profit:180},'803':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 3GB Data share", cost:1350, sell:1460, profit:110},'804':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 2GB Data share", cost:900, sell:980, profit:80},'805':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 1GB Data share", cost:380, sell:412, profit:32},'806':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 500MB Data share", cost:280, sell:299, profit:19},'1001':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 1GB Data share 30 days", cost:520, sell:563, profit:43},'1003':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 3GB Data share 7 days", cost:1350, sell:1460, profit:110},'1004':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 2GB Data share 7 days", cost:900, sell:980, profit:80},'1018':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 500MB Data share 2 Days", cost:235, sell:260, profit:25},'110':{network:'MTN', category:"MTN - GIFTING", name:"MTN 10GB 30DAYS Gifting", cost:4477.5, sell:4840, profit:362.5},'876':{network:'MTN', category:"MTN - GIFTING", name:"MTN 2.7GB 30DAYS Gifting", cost:1990, sell:2150, profit:160},'883':{network:'MTN', category:"MTN - GIFTING", name:"MTN 20GB 30DAYS Gifting", cost:7462.5, sell:8060, profit:597.5},'884':{network:'MTN', category:"MTN - GIFTING", name:"MTN 25GB 30DAYS Gifting", cost:8955, sell:9680, profit:725},'886':{network:'MTN', category:"MTN - GIFTING", name:"MTN 75GB 30DAYS Gifting", cost:17910, sell:19350, profit:1440},'888':{network:'MTN', category:"MTN - GIFTING", name:"MTN 250GB 30DAYS Gifting", cost:54725, sell:59110, profit:4385},'923':{network:'MTN', category:"MTN - GIFTING", name:"MTN 2GB 30DAYS Gifting", cost:1492.5, sell:1620, profit:127.5},'928':{network:'MTN', category:"MTN - GIFTING", name:"MTN 3.5GB 30DAYS Gifting", cost:2487.5, sell:2690, profit:202.5},'932':{network:'MTN', category:"MTN - GIFTING", name:"MTN 12.5GB 30DAYS Gifting", cost:5472.5, sell:5920, profit:447.5},'934':{network:'MTN', category:"MTN - GIFTING", name:"MTN 16.5GB 30DAYS Gifting", cost:6467.5, sell:6990, profit:522.5},'937':{network:'MTN', category:"MTN - GIFTING", name:"MTN 7GB 30DAYS Gifting", cost:3482.5, sell:3770, profit:287.5},'828':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1GB/1 Day plan", cost:495, sell:540, profit:45},'855':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 3.2GB/2 Days plan", cost:990, sell:1070, profit:80},'862':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 2GB/2 Days", cost:742.5, sell:810, profit:67.5},'920':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1GB/7 Days", cost:792, sell:860, profit:68},'921':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1.5GB/7 Days", cost:990, sell:1070, profit:80},'924':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 6GB/7 Days", cost:2475, sell:2680, profit:205},'926':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 110MB/1 Day", cost:99, sell:110, profit:11},'929':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 500MB/7 Days", cost:495, sell:540, profit:45},'930':{network:'MTN', category:"MTN - SPECIAL", name:"6.75GB XTRA-SPECIAL 30 DAYS", cost:2970, sell:3210, profit:240},'931':{network:'MTN', category:"MTN - SPECIAL", name:"14.5GB XTRA-SPECIAL 30 DAYS", cost:4950, sell:5350, profit:400},'999':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 3.5GB/7 Days plan", cost:1485, sell:1610, profit:125},'686':{network:'GLO', category:"GLO - CG", name:"Glo CG 200MB 14Days", cost:81, sell:90, profit:9},'688':{network:'GLO', category:"GLO - CG", name:"Glo CG 500MB 30days", cost:202.5, sell:220, profit:17.5},'689':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 30days", cost:405, sell:440, profit:35},'690':{network:'GLO', category:"GLO - CG", name:"Glo CG 2GB 30days", cost:810, sell:880, profit:70},'691':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 30days", cost:1215, sell:1320, profit:105},'692':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 30days", cost:2025, sell:2190, profit:165},'693':{network:'GLO', category:"GLO - CG", name:"Glo CG 10GB 30days", cost:4050, sell:4380, profit:330},'991':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 3 days", cost:355, sell:390, profit:35},'992':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 3 days", cost:1065, sell:1160, profit:95},'993':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 3 days", cost:1775, sell:1920, profit:145},'994':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 7 days", cost:370, sell:400, profit:30},'995':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 7 days", cost:1110, sell:1200, profit:90},'996':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 7 days", cost:1850, sell:2000, profit:150},'900':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 750MB/1 DAY", cost:186, sell:210, profit:24},'901':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 1.5GB/1 DAY", cost:279, sell:310, profit:31},'902':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 2.5GB/2 DAYS", cost:465, sell:510, profit:45},'903':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 10GB/7 DAYS", cost:1860, sell:2010, profit:150},'523':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 300MB 7Days", cost:130, sell:150, profit:20},'526':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 2GB 30Days", cost:760, sell:830, profit:70},'527':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 5GB 30Days", cost:1900, sell:2060, profit:160},'528':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 10GB 30Days", cost:3800, sell:4110, profit:310},'529':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 15GB 30Days", cost:5700, sell:6160, profit:460},'530':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 20GB 30Days", cost:7600, sell:8210, profit:610},'1035':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 1GB 7Days", cost:380, sell:420, profit:40},'1036':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 500MB 7 Days", cost:190, sell:210, profit:20},'1037':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 3GB 30Days", cost:1140, sell:1240, profit:100},'815':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 10GB/30 Days", cost:3350, sell:3620, profit:270},'820':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 1.5GB/7 Days", cost:1100, sell:1190, profit:90},'859':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 10GB/7 Days", cost:3300, sell:3570, profit:270},'861':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 18GB/7 Days", cost:5500, sell:5940, profit:440},'899':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 6GB/7 Days", cost:2750, sell:2970, profit:220},'904':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 1GB/1 DAY SPECIAL", cost:540, sell:590, profit:50},'911':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 3.5GB/7 Days", cost:1600, sell:1730, profit:130},'998':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 13GB/30 Days", cost:6000, sell:6480, profit:480}};
 // Admin endpoint: cost / sell / profit for every plan
-const SELL_PRICES={"7": 500.0, "8": 950.0, "9": 2430.0, "279": 299.0, "496": 1450.0, "509": 4860.0, "1002": 563.0, "802": 2380.0, "803": 1460.0, "804": 980.0, "805": 500.0, "806": 299.0, "1001": 563.0, "1003": 1460.0, "1004": 980.0, "1018": 260.0, "110": 4840.0, "876": 2150.0, "883": 8060.0, "884": 9680.0, "886": 19350.0, "888": 59110.0, "923": 1620.0, "928": 2690.0, "932": 5920.0, "934": 6990.0, "937": 3770.0, "828": 540.0, "855": 1070.0, "862": 810.0, "920": 860.0, "921": 1070.0, "924": 2680.0, "926": 110.0, "929": 540.0, "930": 3210.0, "931": 5350.0, "999": 1610.0, "686": 90.0, "688": 220.0, "689": 440.0, "690": 880.0, "691": 1320.0, "692": 2190.0, "693": 4380.0, "991": 390.0, "992": 1160.0, "993": 1920.0, "994": 400.0, "995": 1200.0, "996": 2000.0, "900": 210.0, "901": 310.0, "902": 510.0, "903": 2010.0, "523": 150.0, "526": 830.0, "527": 2060.0, "528": 4110.0, "529": 6160.0, "530": 8210.0, "1035": 420.0, "1036": 210.0, "1037": 1240.0, "815": 3620.0, "820": 1190.0, "859": 3570.0, "861": 5940.0, "899": 2970.0, "904": 590.0, "911": 1730.0, "998": 6480.0};
+const SELL_PRICES={"7": 500, "8": 1030, "9": 2530, "279": 320, "496": 1510, "509": 5050, "1002": 620, "802": 2480, "803": 1510, "804": 1030, "805": 500, "806": 320, "1001": 620, "1003": 1510, "1004": 1030, "1018": 280, "110": 5030, "876": 2150, "883": 8470, "884": 9960, "886": 19350, "888": 59110, "923": 1620, "928": 2690, "932": 6170, "934": 7380, "937": 3870, "828": 600, "855": 1170, "862": 860, "920": 900, "921": 1090, "924": 2810, "926": 120, "929": 540, "930": 3340, "931": 5750, "999": 1680, "686": 110, "688": 250, "689": 510, "690": 920, "691": 1380, "692": 2310, "693": 4600, "991": 460, "992": 1230, "993": 2060, "994": 470, "995": 1270, "996": 2130, "900": 230, "901": 380, "902": 610, "903": 2410, "523": 150, "526": 870, "527": 2180, "528": 4350, "529": 6520, "530": 8600, "1035": 480, "1036": 230, "1037": 1300, "815": 3900, "820": 1200, "859": 3850, "861": 6490, "899": 3080, "904": 640, "911": 1790, "998": 6720};
 app.get('/api/admin-plans', (req,res)=>{ if(String(req.query.pin||'')!=='7075') return res.status(401).json({status:false,message:'Enter Admin PIN'}); const arr = Object.entries(CHEAP_ALL).map(([id,v])=>{ const sell=SELL_PRICES[id]??v.sell; return {plan_id:id,...v,sell,profit:+(sell-v.cost).toFixed(2)}; }); res.json({version:VERSION,provider:'CheapDataSales',count:arr.length,plans:arr}); });
 
 
@@ -375,7 +375,7 @@ app.post('/api/buy-airtime', (req,res)=>{ req.body.amount = req.body.amount||req
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v206 PERSISTENCE FIX ---
+// --- v207 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -437,7 +437,7 @@ const PERSIST_SCRIPT = `<script>
       }catch(e){}
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
-    console.log('DATATECH v206 persistence ON');
+    console.log('DATATECH v207 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -452,7 +452,7 @@ function serveIndex(req,res){
   }catch(e){ return res.sendFile(path.join(__dirname,'index.html')); }
 }
 
-// v206: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v207: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -477,7 +477,7 @@ app.get('/api/me', (req,res)=>{
 
 
 
-// --- v206 ADMIN PLAN CONTROL: ON/OFF + auto-disable after 2 failures + test ---
+// --- v207 ADMIN PLAN CONTROL: ON/OFF + auto-disable after 2 failures + test ---
 const PLAN_CONTROL_DEFAULT={
  '4':{name:'MTN 1GB Weekly SME',sell:412,enabled:true,failures:0,reason:'Auto-disabled: SME reversed before',lastTest:'',lastTestAt:0},
  '2':{name:'MTN 500MB Weekly SME',sell:299,enabled:true,failures:0,reason:'Auto-disabled: SME reversed before',lastTest:'',lastTestAt:0},
@@ -498,7 +498,7 @@ app.post('/api/admin-plan-toggle',(req,res)=>{
   if(pc[k].enabled){ pc[k].failures=0; pc[k].reason='Turned ON by Admin'; } else pc[k].reason='Turned OFF by Admin';
   writeDB(db); res.json({status:true,message:pc[k].name+' now '+(pc[k].enabled?'ON':'OFF'),plans:pc});
 });
-app.get('/admin-control',(req,res)=>{ res.setHeader('Content-Type','text/html'); res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Admin Control</title><style>body{font-family:Arial;background:#0a1a3a;color:#fff;padding:16px}.card{background:#fff;color:#111;border-radius:14px;padding:16px;margin:12px 0}button{padding:12px 16px;border:0;border-radius:999px;color:#fff;font-weight:800;margin:4px}.on{background:#00c853}.off{background:#d32f2f}.test{background:#1565c0}input{width:100%;padding:13px;border-radius:10px;border:1px solid #ddd;font-size:16px;box-sizing:border-box}</style></head><body><h2>DATATECH Admin Control v206</h2><p>Turn plan ON/OFF here. No Render redeploy.</p><label>Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter Admin PIN"><button class="on" onclick="loadPrices()">Show Selling Price & Profit</button><input id="q" placeholder="Search plan e.g. 1GB" oninput="renderPrices()"><div id="prices"></div><div id="list">Loading...</div><p id="msg"></p><script>
+app.get('/admin-control',(req,res)=>{ res.setHeader('Content-Type','text/html'); res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Admin Control</title><style>body{font-family:Arial;background:#0a1a3a;color:#fff;padding:16px}.card{background:#fff;color:#111;border-radius:14px;padding:16px;margin:12px 0}button{padding:12px 16px;border:0;border-radius:999px;color:#fff;font-weight:800;margin:4px}.on{background:#00c853}.off{background:#d32f2f}.test{background:#1565c0}input{width:100%;padding:13px;border-radius:10px;border:1px solid #ddd;font-size:16px;box-sizing:border-box}</style></head><body><h2>DATATECH Admin Control v207</h2><p>Turn plan ON/OFF here. No Render redeploy.</p><label>Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter Admin PIN"><button class="on" onclick="loadPrices()">Show Selling Price & Profit</button><input id="q" placeholder="Search plan e.g. 1GB" oninput="renderPrices()"><div id="prices"></div><div id="list">Loading...</div><p id="msg"></p><script>
 let plans={};
 async function load(){const r=await fetch('/api/plan-control');const j=await r.json();plans=j.plans;document.getElementById('list').innerHTML=Object.entries(plans).map(([code,p])=>'<div class="card"><h3>'+p.name+' (Code '+code+')</h3><p>Status: <b>'+(p.enabled?'ON':'OFF')+'</b> | Sell: N'+p.sell+' | Failures: '+p.failures+'</p><p>'+(p.reason||'')+'</p><p>Last test: '+(p.lastTest||'None')+'</p><button class="on" onclick="toggle('+code+',true)">Turn ON</button><button class="off" onclick="toggle('+code+',false)">Turn OFF</button><button class="test" onclick="testPlan('+code+')">Test to My Number</button></div>').join('');}
 async function toggle(code,enabled){const pin=document.getElementById('pin').value.trim();const r=await fetch('/api/admin-plan-toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,enabled,pin})});const j=await r.json();document.getElementById('msg').textContent=j.message;load();}
@@ -508,7 +508,7 @@ function renderPrices(){const q=(document.getElementById('q').value||'').toLower
 load();
 </script></body></html>`);});
 
-// v206 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v207 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
