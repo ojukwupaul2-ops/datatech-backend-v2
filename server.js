@@ -344,7 +344,6 @@ app.post('/api/buy', async (req,res)=>{
   if(_pc && !_pc.enabled && !_isTest) return res.json({status:false,message:'This plan is temporarily unavailable. Please choose another plan.',balance:db.balance,plan_disabled:true});
   if(!amount) return res.json({status:false, message:'No amount'});
   if(db.balance < amount) return res.json({status:false, message:'Insufficient wallet balance. Add Money first.'});
-  const clubCost={'7':410,'805':410,'4':410,'1002':563,'1001':563,'10':563,'279':297,'806':297,'2':297,'9018':500}[String(planCode)];
   if(clubCost){ const cb=await clubBalance(); if(!isNaN(cb) && cb<clubCost) return res.json({status:false, message:'Service temporarily unavailable. Please try again later.', club_balance:cb, balance:db.balance}); }
   // Deduct first
   db.balance -= amount; writeDB(db);
