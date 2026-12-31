@@ -1,4 +1,4 @@
-// DATATECH VTU v351 - Husmo -> CheapDataSales -> ClubKonnect (SME plans: no Club fallback) + Paystack Auto-Credit + Auto-Refund
+// DATATECH VTU v353 - Husmo -> CheapDataSales -> ClubKonnect (SME plans: no Club fallback) + Paystack Auto-Credit + Auto-Refund
 // Providers: ClubKonnect V1+V2, Husmo, SMEPlug Wallet. VTPass/Baxi parked (no reply / enterprise).
 const express = require('express');
 const HUSMO_DISABLED = false; // Husmo ENABLED: first for MTN SME plans
@@ -21,9 +21,9 @@ if(typeof db.balance !== 'number') db.balance = 638;
 if(!db.usedRefs) db.usedRefs = {};
 if(!db.orders) db.orders = [];
 app.get('/index.html', serveIndex);
-app.use(express.static(path.join(__dirname), {index:false})); // v351: index:false so serveIndex patch always runs
+app.use(express.static(path.join(__dirname), {index:false})); // v353: index:false so serveIndex patch always runs
 
-const VERSION='v351';
+const VERSION='v353';
 function recordFunding(ref,amount,phone){ if(!(db.orders||[]).some(o=>o.ref===ref)) db.orders.push({ref,type:'funding',amount,phone,accountPhone:phone,ok:true,time:new Date().toISOString()}); }
 
 let lastRecordError='';
@@ -68,13 +68,13 @@ const SMEPLUG_PLANS = {
   '169': {code:'169', cost:0, name:'MTN 50MB Share'},
   '170': {code:'170', cost:0, name:'MTN 100MB Share'},
 };
-async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v351 - needs different SIM'}; }
+async function smeplugBuy({phone, planCode}){ return {ok:false, message:'SMEPlug removed in v353 - needs different SIM'}; }
 
 app.get('/api/diag', async (req,res)=>{
   const key = (process.env.SMEPLUG_API_KEY||process.env.SMEPLUG_API_K||process.env.SMEPLUG_API||'');
   let smeBal='not checked';
   try{ const r=await fetch('https://smeplug.com/api/v1/balance',{headers:{'Authorization':'Token '+key,'Accept':'application/json'}}); smeBal=await r.text().then(t=>t.slice(0,300)); }catch(e){ smeBal='error '+e.message; }
-  res.json({version:'v351', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
+  res.json({version:'v353', balance:db.balance, smeplug_key_present:!!key, smeplug_balance_raw:smeBal, husmo_token_present:!!process.env.HUSMO_TOKEN, last_sme:globalThis.__lastSme||null});
 });
 
 app.get('/api/smeplug/test', async (req,res)=>{
@@ -219,7 +219,7 @@ app.get(['/api/diag-husmo','/api/diag-husmo-disabled'], async (req,res)=>{
 });
 
 
-// v351: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
+// v353: CheapDataSales MTN Direct Gifting - 30 DAYS only (user liked 30 days)
 const CHEAP_DIRECT = { '923':{name:'MTN 2GB 30DAYS', cost:1492.50, sell:1600}, '928':{name:'MTN 3.5GB 30DAYS', cost:2487.50, sell:2650}, '937':{name:'MTN 7GB 30DAYS', cost:3482.50, sell:3700}, '110':{name:'MTN 10GB 30DAYS', cost:4477.50, sell:4750}, '876':{name:'MTN 2.7GB 30DAYS', cost:1990, sell:2150}, '883':{name:'MTN 20GB 30DAYS', cost:7462.50, sell:7700} };
 const CHEAP_ALL = {'4999':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 4GB 30 Days", cost:830, sell:950, profit:120},'4988':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 5GB 30 Days", cost:995, sell:1150, profit:155},'3111':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 3.2GB 2 Days", cost:970, sell:1100, profit:130},'3666':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 6GB 7 Days", cost:2425, sell:2600, profit:175},'3455':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 11GB 7 Days", cost:3395, sell:3600, profit:205},'4888':{network:'MTN', category:"AWOOF", name:"MTN AWOOF 12.5GB 14 Days", cost:4320, sell:4600, profit:280},'7':{network:'MTN', category:"MTN - SME", name:"MTN SME 1GB", cost:450, sell:550, profit:32},'8':{network:'MTN', category:"MTN - SME", name:"MTN SME 2GB", cost:900, sell:1030, profit:50},'9':{network:'MTN', category:"MTN - SME", name:"MTN SME 5GB", cost:2250, sell:2530, profit:180},'279':{network:'MTN', category:"MTN - SME", name:"MTN SME 500MB", cost:280, sell:360, profit:80},'496':{network:'MTN', category:"MTN - SME", name:"MTN SME 3GB", cost:1350, sell:1510, profit:100},'509':{network:'MTN', category:"MTN - SME", name:"MTN SME 10GB", cost:4500, sell:5050, profit:360},'1002':{network:'MTN', category:"MTN - SME", name:"MTN SME 1GB MONTHLY", cost:550, sell:650, profit:43},'802':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 5GB Data share", cost:2200, sell:2480, profit:180},'803':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 3GB Data share", cost:1350, sell:1510, profit:110},'804':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 2GB Data share", cost:900, sell:1030, profit:80},'805':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 1GB Data share", cost:450, sell:550, profit:32},'806':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 500MB Data share", cost:280, sell:320, profit:19},'1001':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 1GB Data share 30 days", cost:550, sell:650, profit:43},'1003':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 3GB Data share 7 days", cost:1350, sell:1510, profit:110},'1004':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 2GB Data share 7 days", cost:900, sell:1030, profit:80},'1018':{network:'MTN', category:"MTN - DATA SHARE", name:"MTN 500MB Data share 2 Days", cost:235, sell:280, profit:25},'110':{network:'MTN', category:"MTN - GIFTING", name:"MTN 10GB 30DAYS Gifting", cost:4477.5, sell:5030, profit:362.5},'876':{network:'MTN', category:"MTN - GIFTING", name:"MTN 2.7GB 30DAYS Gifting", cost:1990, sell:2150, profit:160},'883':{network:'MTN', category:"MTN - GIFTING", name:"MTN 20GB 30DAYS Gifting", cost:7462.5, sell:8470, profit:597.5},'884':{network:'MTN', category:"MTN - GIFTING", name:"MTN 25GB 30DAYS Gifting", cost:8955, sell:9960, profit:725},'886':{network:'MTN', category:"MTN - GIFTING", name:"MTN 75GB 30DAYS Gifting", cost:17910, sell:19350, profit:1440},'888':{network:'MTN', category:"MTN - GIFTING", name:"MTN 250GB 30DAYS Gifting", cost:54725, sell:59110, profit:4385},'923':{network:'MTN', category:"MTN - GIFTING", name:"MTN 2GB 30DAYS Gifting", cost:1492.5, sell:1620, profit:127.5},'928':{network:'MTN', category:"MTN - GIFTING", name:"MTN 3.5GB 30DAYS Gifting", cost:2487.5, sell:2690, profit:202.5},'932':{network:'MTN', category:"MTN - GIFTING", name:"MTN 12.5GB 30DAYS Gifting", cost:5472.5, sell:6170, profit:447.5},'934':{network:'MTN', category:"MTN - GIFTING", name:"MTN 16.5GB 30DAYS Gifting", cost:6467.5, sell:7380, profit:522.5},'937':{network:'MTN', category:"MTN - GIFTING", name:"MTN 7GB 30DAYS Gifting", cost:3482.5, sell:3870, profit:287.5},'828':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1GB/1 Day plan", cost:495, sell:600, profit:45},'855':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 3.2GB/2 Days plan", cost:990, sell:1170, profit:80},'862':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 2GB/2 Days", cost:742.5, sell:860, profit:67.5},'920':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1GB/7 Days", cost:792, sell:900, profit:68},'921':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 1.5GB/7 Days", cost:990, sell:1090, profit:80},'924':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 6GB/7 Days", cost:2475, sell:2810, profit:205},'926':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 110MB/1 Day", cost:99, sell:120, profit:11},'929':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 500MB/7 Days", cost:495, sell:540, profit:45},'930':{network:'MTN', category:"MTN - SPECIAL", name:"6.75GB XTRA-SPECIAL 30 DAYS", cost:2970, sell:3340, profit:240},'931':{network:'MTN', category:"MTN - SPECIAL", name:"14.5GB XTRA-SPECIAL 30 DAYS", cost:4950, sell:5750, profit:400},'999':{network:'MTN', category:"MTN - SPECIAL", name:"MTN 3.5GB/7 Days plan", cost:1485, sell:1680, profit:125},'686':{network:'GLO', category:"GLO - CG", name:"Glo CG 200MB 14Days", cost:81, sell:110, profit:9},'688':{network:'GLO', category:"GLO - CG", name:"Glo CG 500MB 30days", cost:202.5, sell:250, profit:17.5},'689':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 30days", cost:405, sell:505, profit:35},'690':{network:'GLO', category:"GLO - CG", name:"Glo CG 2GB 30days", cost:810, sell:920, profit:70},'691':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 30days", cost:1215, sell:1380, profit:105},'692':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 30days", cost:2025, sell:2310, profit:165},'693':{network:'GLO', category:"GLO - CG", name:"Glo CG 10GB 30days", cost:4050, sell:4600, profit:330},'991':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 3 days", cost:355, sell:460, profit:35},'992':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 3 days", cost:1065, sell:1230, profit:95},'993':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 3 days", cost:1775, sell:2060, profit:145},'994':{network:'GLO', category:"GLO - CG", name:"Glo CG 1GB 7 days", cost:370, sell:470, profit:30},'995':{network:'GLO', category:"GLO - CG", name:"Glo CG 3GB 7 days", cost:1110, sell:1270, profit:90},'996':{network:'GLO', category:"GLO - CG", name:"Glo CG 5GB 7 days", cost:1850, sell:2130, profit:150},'900':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 750MB/1 DAY", cost:186, sell:230, profit:24},'901':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 1.5GB/1 DAY", cost:279, sell:380, profit:31},'902':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 2.5GB/2 DAYS", cost:465, sell:610, profit:45},'903':{network:'GLO', category:"GLO - SPECIAL", name:"GLO 10GB/7 DAYS", cost:1860, sell:2410, profit:150},'523':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 300MB 7Days", cost:130, sell:150, profit:20},'526':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 2GB 30Days", cost:760, sell:870, profit:70},'527':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 5GB 30Days", cost:1900, sell:2180, profit:160},'528':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 10GB 30Days", cost:3800, sell:4350, profit:310},'529':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 15GB 30Days", cost:5700, sell:6520, profit:460},'530':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 20GB 30Days", cost:7600, sell:8600, profit:610},'1035':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 1GB 7Days", cost:380, sell:480, profit:40},'1036':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 500MB 7 Days", cost:190, sell:230, profit:20},'1037':{network:'AIRTEL', category:"AIRTEL - DATA", name:"Airtel 3GB 30Days", cost:1140, sell:1300, profit:100},'815':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 10GB/30 Days", cost:3350, sell:3900, profit:270},'820':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 1.5GB/7 Days", cost:1100, sell:1200, profit:90},'859':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 10GB/7 Days", cost:3300, sell:3850, profit:270},'861':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 18GB/7 Days", cost:5500, sell:6490, profit:440},'899':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 6GB/7 Days", cost:2750, sell:3080, profit:220},'904':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 1GB/1 DAY SPECIAL", cost:540, sell:640, profit:50},'911':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 3.5GB/7 Days", cost:1600, sell:1790, profit:130},'998':{network:'AIRTEL', category:"AIRTEL - SPECIAL", name:"AIRTEL 13GB/30 Days", cost:6000, sell:6720, profit:480}};
 // Admin endpoint: cost / sell / profit for every plan
@@ -521,7 +521,7 @@ app.post('/api/buy-cable',async(req,res)=>{
 app.get('/api/orders',(req,res)=>res.json({orders:db.orders.slice(-20), balance:db.balance}));
 
 
-// --- v351 PERSISTENCE FIX ---
+// --- v353 PERSISTENCE FIX ---
 // Problem: frontend uses sessionStorage -> refresh = logout + PIN loss.
 // Fix: server injects a small script into index.html that mirrors sessionStorage -> localStorage
 // and restores it on load, plus remembers 4-digit transaction PIN on this phone only.
@@ -551,16 +551,16 @@ const PERSIST_SCRIPT = `<script>
         }
       }catch(e){}
     }
-    // v351 price align: saved plans display must match server charge
+    // v353 price align: saved plans display must match server charge
     try{var PR={'7':550,'279':360};function fixP(x){if(Array.isArray(x))return x.forEach(fixP);if(x&&typeof x==='object'){var c=String(x.code||x.planCode||x.id||'');if(PR[c]){if('sell' in x)x.sell=PR[c];if('price' in x)x.price=PR[c];if('amount' in x)x.amount=PR[c];}Object.values(x).forEach(fixP);}}
     for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);try{var v=JSON.parse(localStorage.getItem(k));var b=JSON.stringify(v);fixP(v);if(JSON.stringify(v)!==b)localStorage.setItem(k,JSON.stringify(v));}catch(e){}}}catch(e){}
-    // v351 DOM price align + both storages
+    // v353 DOM price align + both storages
     try{function domFix(){if(document.body.textContent.includes('Paystack ✓'))return;document.querySelectorAll('div').forEach(function(el){if(el.children.length)return;var t=(el.textContent||'').trim();if(t==='Bank Transfer'||t==='Card')el.style.display='none';if(t.indexOf('Paystack')===0)el.textContent=t.replace(/Paystack/g,'Card / Bank Transfer');});
 var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var n;while(n=w.nextNode()){if(n.nodeValue.includes('MTN SME 1GB')&&n.nodeValue.includes('500'))n.nodeValue=n.nodeValue.replace('500.00','550.00').replace('₦500','₦550');if(n.nodeValue.includes('MTN SME 500MB')&&n.nodeValue.includes('320')||n.nodeValue.includes('299'))n.nodeValue=n.nodeValue.replace('320.00','360.00').replace('299.00','360.00').replace('₦320','₦360').replace('₦299','₦360');}}
     setInterval(domFix,800);domFix();
     [localStorage,sessionStorage].forEach(function(st){for(var i=0;i<st.length;i++){var k=st.key(i);try{var v=JSON.parse(st.getItem(k));var b=JSON.stringify(v);fixP(v);if(JSON.stringify(v)!==b)st.setItem(k,JSON.stringify(v));}catch(e){}}});}catch(e){}
 
-    // v351 customer-clean all pages: hide internal write-up, fix prices everywhere
+    // v353 customer-clean all pages: hide internal write-up, fix prices everywhere
     try{function cleanUI(){
       document.querySelectorAll('button,a,div,span,p,small').forEach(function(el){
         var t=(el.textContent||'').trim();
@@ -578,7 +578,7 @@ var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var n;while(
       }
     } setInterval(cleanUI,700); cleanUI();}catch(e){}
 
-    // v351 clean remaining pages
+    // v353 clean remaining pages
     try{function clean2(){
       document.querySelectorAll('button,a,div,span,p,small').forEach(function(el){
         var t=(el.textContent||'').trim();
@@ -629,7 +629,7 @@ var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var n;while(
     },2000);
     // On logout button, clear PIN too if user wants - keep PIN only if they didn't logout manually (we keep it, user can clear in Profile)
     
-    // v351 SESSION RESTORE: frontend login state is memory-only, so server script
+    // v353 SESSION RESTORE: frontend login state is memory-only, so server script
     // remembers active screen and restores it after refresh. Logout clears it.
     var AUTH=['onboardPage','loginPage','registerPage','forgotPage'];
     var restored=false, loadAt=Date.now();
@@ -664,7 +664,7 @@ var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var n;while(
       }catch(e){}
     },400);
 
-    console.log('DATATECH v351 persistence ON');
+    console.log('DATATECH v353 persistence ON');
   }catch(e){ console.log('persist fail',e); }
 })();
 </script>`;
@@ -697,12 +697,12 @@ try{setInterval(function(){document.querySelectorAll('label').forEach(function(l
 
 
 
-// v351 auto-refresh saved plans once with AWOOF
-try{if(!localStorage.getItem('dt_plans_v351')){fetch('/api/clubkonnect/dataplans').then(function(r){return r.json()}).then(function(j){var arr=j.plans||j.data||[];if(!arr.length)return;var done=false;
-for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k==='dt_plans_v351')continue;try{var v=JSON.parse(localStorage.getItem(k));if(Array.isArray(v)&&v.length&&v[0]&&v[0].name&&v[0].category){localStorage.setItem(k,JSON.stringify(arr));done=true;}}catch(e){}}
-localStorage.setItem('dt_plans_v351','1');if(done)location.reload();}).catch(function(){});}}catch(e){}
+// v353 auto-refresh saved plans once with AWOOF
+try{if(!localStorage.getItem('dt_plans_v353')){fetch('/api/clubkonnect/dataplans').then(function(r){return r.json()}).then(function(j){var arr=j.plans||j.data||[];if(!arr.length)return;var done=false;
+for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k==='dt_plans_v353')continue;try{var v=JSON.parse(localStorage.getItem(k));if(Array.isArray(v)&&v.length&&v[0]&&v[0].name&&v[0].category){localStorage.setItem(k,JSON.stringify(arr));done=true;}}catch(e){}}
+localStorage.setItem('dt_plans_v353','1');if(done)location.reload();}).catch(function(){});}}catch(e){}
 
-// v351 custom amount focus keeper + text fixes
+// v353 custom amount focus keeper + text fixes
 try{document.addEventListener('input',function(e){var t=e.target;if(!t||t.tagName!=='INPUT')return;var ph=t.placeholder||'';if(ph.includes('3000')||document.body.textContent.includes('Custom Amount')){setTimeout(function(){var inputs=document.querySelectorAll('input');for(var i=0;i<inputs.length;i++){var inp=inputs[i];if((inp.placeholder||'').includes('3000')||inp.value===t.value){if(document.activeElement!==inp){inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length);}catch(err){}}break;}}},60);}},true);}catch(e){}
 // ticket capture to server
 document.addEventListener('click',function(e){if((e.target.textContent||'').trim()==='Create Ticket'){var inp=document.querySelector('input[placeholder*="problem"]');var msg=inp?inp.value.trim():'';if(msg){fetch('/api/ticket',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:localStorage.getItem('datatech_phone')||'',message:msg})}).catch(function(){});}}},true);
@@ -714,7 +714,7 @@ function serveIndex(req,res){
     var f = path.join(__dirname,'index.html');
     var html = fs.readFileSync(f,'utf8');
 
-    // v351 server-side customer-clean (works even if browser cache/script fails)
+    // v353 server-side customer-clean (works even if browser cache/script fails)
     html=html.split('ADD MONEY - PAYSTACK (Backend Verified)').join('ADD MONEY - Secure Payment');
     html=html.split('Pay with card / bank. Backend will verify before crediting. No fake credit.').join('Pay with card / bank. Wallet credited automatically.');
     html=html.split('Payment Method: Paystack').join('Payment Method: Card / Bank Transfer');
@@ -734,7 +734,7 @@ function serveIndex(req,res){
     html=html.split('P("button",{type:"button",onClick:()=>qf(),disabled:Nr,style:{background:"#2f7bff",color:"#fff",border:"none",borderRadius:20,padding:"9px 14px",fontWeight:"bold",fontSize:13},children:""}),').join('');
     html=html.split('if(X.indexOf("SHARE")>-1)return"DATA SHARE";return"Other"').join('if(X.indexOf("SHARE")>-1)return"DATA SHARE";if(X.indexOf("SPECIAL")>-1)return"SPECIAL";return"Other"');html=html.split('Other:"Other"}').join('SPECIAL:"Special Data",Other:"Other"}');html=html.split('["SME","AWOOF","GIFTING","DATA SHARE","Other"]').join('["SME","AWOOF","GIFTING","DATA SHARE","SPECIAL","Other"]');
     html=html.split('{value:"Other",label:"Other - Glo/Airtel/Special"}').join('{value:"SPECIAL",label:"SPECIAL"},{value:"Other",label:"Other - Glo/Airtel"}');
-    html=html.split('if(X.indexOf("SPECIAL")>-1)return"SPECIAL";return"Other"').join('if(X.indexOf("SPECIAL")>-1)return"SPECIAL";if(X.indexOf("CG")>-1)return"CG";if(X.indexOf("DATA")>-1)return"DATA";return"Other"');html=html.split('SPECIAL:"Special Data",Other:"Other"}').join('SPECIAL:"Special Data",CG:"CG Data",DATA:"Data Plans",Other:"Other"}');html=html.split('"SPECIAL","Other"]').join('"SPECIAL","CG","DATA","Other"]');/* v351: category options now in index, do not inject again */
+    html=html.split('if(X.indexOf("SPECIAL")>-1)return"SPECIAL";return"Other"').join('if(X.indexOf("SPECIAL")>-1)return"SPECIAL";if(X.indexOf("CG")>-1)return"CG";if(X.indexOf("DATA")>-1)return"DATA";return"Other"');html=html.split('SPECIAL:"Special Data",Other:"Other"}').join('SPECIAL:"Special Data",CG:"CG Data",DATA:"Data Plans",Other:"Other"}');html=html.split('"SPECIAL","Other"]').join('"SPECIAL","CG","DATA","Other"]');/* v353: category options now in index, do not inject again */
     html=html.split('P("button",{ref:L1,type:"button",onClick:rH,className:"buyBtn",children:"Buy Now - Pay From Wallet"}),P("button",{type:"button",onClick:()=>s("home"),className:"backBtn",children:"Cancel"})').join('ge&&P("button",{ref:L1,type:"button",onClick:rH,className:"buyBtn",children:"Buy Now - Pay From Wallet"}),ge&&P("button",{type:"button",onClick:()=>s("home"),className:"backBtn",children:"Cancel"})');html=html.split('Xf(i+" selected")').join('Xf("")');html=html.split('Xf(or(i)+" selected")').join('Xf("")');
     html=html.split('DSTV - GOTV - Startimes - From ₦1,500').join('DStv - GOtv - StarTimes - From ₦2,179');html=html.split('tt((i==="DSTV"?"DStv":i==="GOTV"?"GOtv":"Startimes")+" selected. Choose a package.")').join('tt("")');
     html=html.split('{value:"PHED",label:"PHED"}').join('{value:"PHED",label:"Port Harcourt"}');html=html.split('children:"Meter Number"').join('children:"Meter Number (Service fee: ₦100)"');html=html.split('children:"Smart Card / IUC Number"').join('children:"Smart Card / IUC Number (Service fee: ₦100)"');
@@ -764,6 +764,7 @@ function serveIndex(req,res){
     html=html.split("lines.push([\"New Balance\",balanceText||\"\"]);").join('');
     html=html.split("Thank you for using DATATECH\"").join("Thank you for using DATATECH VTU\"");
     html=html.split('text:"Coming Soon - Turn unused airtime into wallet cash"').join('text:"Turn unused airtime into wallet cash"');
+    html=html.split("d(\"div\",{className:\"receiptRow\",children:[P(\"span\",{children:\"New Balance\"}),P(\"b\",{children:((Dn.rows.find(function(r){return r[0]===\"New Balance\"})||[])[1]||S(n))})]})").join("Dn.rows.some(function(r){return r[0]===\"New Balance\"})&&d(\"div\",{className:\"receiptRow\",children:[P(\"span\",{children:\"New Balance\"}),P(\"b\",{children:(Dn.rows.find(function(r){return r[0]===\"New Balance\"})||[])[1]})]})");
     var NO_AWOOF_SCRIPT='<script>try{var clean=function(v){if(Array.isArray(v)){return v.filter(function(x){return !(x&&typeof x==="object"&&(String(x.category||x.dataType||"").toUpperCase()==="AWOOF"||String(x.name||"").toUpperCase().indexOf("AWOOF")>-1));}).map(clean);}if(v&&typeof v==="object"){Object.keys(v).forEach(function(k){v[k]=clean(v[k]);});}return v;};[localStorage,sessionStorage].forEach(function(st){for(var i=0;i<st.length;i++){var k=st.key(i);try{var raw=st.getItem(k);var v=JSON.parse(raw);var c=JSON.stringify(clean(v));if(c!==raw)st.setItem(k,c);}catch(e){}}});}catch(e){}<\/script>';
     if(html.includes('</head>')) html=html.replace('</head>',NO_AWOOF_SCRIPT+'</head>'); else html=NO_AWOOF_SCRIPT+html;
     if(html.includes('</body>')) html = html.replace('</body>', CLEAN_SCRIPT + REPLY_SCRIPT + PERSIST_SCRIPT + '</body>');
@@ -773,7 +774,7 @@ function serveIndex(req,res){
   }catch(e){ return res.status(503).send('<html><body style="font-family:sans-serif;background:#0b0f0c;color:#fff;text-align:center;padding:40px"><h2>DATATECH</h2><p>App is updating. Please wait a few seconds and refresh.</p><button onclick="location.reload()" style="padding:12px 24px">Refresh</button></body></html>'); }
 }
 
-// v351: endpoints frontend expects for saved records - return backend truth so it never says unavailable
+// v353: endpoints frontend expects for saved records - return backend truth so it never says unavailable
 app.get('/api/records', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance, phone:'07044102707', name:'Ugochukwu Paul Ojukwu', orders:db.orders.slice(-20)}));
 app.get('/api/saved', (req,res)=>res.json({status:true, balance:db.balance, wallet:db.balance}));
 app.get('/api/history', (req,res)=>res.json({status:true, orders:db.orders.slice(-20), balance:db.balance}));
@@ -798,7 +799,7 @@ app.get('/api/me', (req,res)=>{
 
 
 
-// --- v351 ADMIN PLAN CONTROL: ON/OFF + auto-disable after 2 failures + test ---
+// --- v353 ADMIN PLAN CONTROL: ON/OFF + auto-disable after 2 failures + test ---
 const PLAN_CONTROL_DEFAULT={
  '4':{name:'MTN 1GB Weekly SME',sell:412,enabled:true,failures:0,reason:'Auto-disabled: SME reversed before',lastTest:'',lastTestAt:0},
  '2':{name:'MTN 500MB Weekly SME',sell:299,enabled:true,failures:0,reason:'Auto-disabled: SME reversed before',lastTest:'',lastTestAt:0},
@@ -806,10 +807,10 @@ const PLAN_CONTROL_DEFAULT={
  '9018':{name:'MTN 500MB Weekly DIRECT',sell:550,enabled:true,failures:0,reason:'Test passed: DIRECT delivered',lastTest:'Success',lastTestAt:Date.now()}
 };
 function normCode(c){ c=String(c); return {'7':'4','805':'4','279':'2','806':'2','1001':'10','1002':'10'}[c]||c; }
-function planControl(){ if(!db.planControl) db.planControl=JSON.parse(JSON.stringify(PLAN_CONTROL_DEFAULT)); for(const k in PLAN_CONTROL_DEFAULT) if(!db.planControl[k]) db.planControl[k]={...PLAN_CONTROL_DEFAULT[k]}; if(!db.plan279Reenabled243&&db.planControl['2']){db.planControl['2'].enabled=true;db.planControl['2'].failures=0;db.planControl['2'].reason='Re-enabled v351 Husmo Corporate Gifting 99';db.plan279Reenabled243=true;} if(!db.disable279v351&&db.planControl['2']){db.planControl['2'].enabled=false;db.planControl['2'].reason='Provider MTN SME unavailable';db.disable279v351=true;writeDB(db);} if(!db.enable279v351&&db.planControl['2']){db.planControl['2'].enabled=true;db.planControl['2'].failures=0;db.planControl['2'].reason='Husmo-only test v351';db.enable279v351=true;writeDB(db);} if(!db.refundRepair244){const o=(db.orders||[]).find(x=>x.ref==='DT-1798276952501'); if(o&&!o.refunded){o.refunded=true;o.refund_reason='CheapDataSales false success, data not received';const ph=getWallet(o.accountPhone||o.phone);db.wallets[ph]+=299;db.balance=db.wallets[ph];db.refundRepair244=true;writeDB(db);}} return db.planControl; }
+function planControl(){ if(!db.planControl) db.planControl=JSON.parse(JSON.stringify(PLAN_CONTROL_DEFAULT)); for(const k in PLAN_CONTROL_DEFAULT) if(!db.planControl[k]) db.planControl[k]={...PLAN_CONTROL_DEFAULT[k]}; if(!db.plan279Reenabled243&&db.planControl['2']){db.planControl['2'].enabled=true;db.planControl['2'].failures=0;db.planControl['2'].reason='Re-enabled v353 Husmo Corporate Gifting 99';db.plan279Reenabled243=true;} if(!db.disable279v353&&db.planControl['2']){db.planControl['2'].enabled=false;db.planControl['2'].reason='Provider MTN SME unavailable';db.disable279v353=true;writeDB(db);} if(!db.enable279v353&&db.planControl['2']){db.planControl['2'].enabled=true;db.planControl['2'].failures=0;db.planControl['2'].reason='Husmo-only test v353';db.enable279v353=true;writeDB(db);} if(!db.refundRepair244){const o=(db.orders||[]).find(x=>x.ref==='DT-1798276952501'); if(o&&!o.refunded){o.refunded=true;o.refund_reason='CheapDataSales false success, data not received';const ph=getWallet(o.accountPhone||o.phone);db.wallets[ph]+=299;db.balance=db.wallets[ph];db.refundRepair244=true;writeDB(db);}} return db.planControl; }
 function recordPlanFailure(code,reason){ const pc=planControl(); const k=normCode(code); if(!pc[k]) return; pc[k].failures=(pc[k].failures||0)+1; pc[k].reason=String(reason||'Failed').slice(0,160); if(pc[k].failures>=2){ pc[k].enabled=false; pc[k].reason='Auto-disabled after '+pc[k].failures+' failures: '+pc[k].reason; } writeDB(db); }
 function recordPlanSuccess(code){ const pc=planControl(); const k=normCode(code); if(!pc[k]) return; pc[k].failures=0; pc[k].lastTest='Success '+new Date().toISOString(); pc[k].lastTestAt=Date.now(); writeDB(db); }
-planControl(); if(!db.plan279Reenabled242){const pc=planControl(); if(pc['2']){pc['2'].enabled=true;pc['2'].failures=0;pc['2'].reason='Re-enabled v351 Husmo Corporate Gifting 99';} db.plan279Reenabled242=true;} writeDB(db);
+planControl(); if(!db.plan279Reenabled242){const pc=planControl(); if(pc['2']){pc['2'].enabled=true;pc['2'].failures=0;pc['2'].reason='Re-enabled v353 Husmo Corporate Gifting 99';} db.plan279Reenabled242=true;} writeDB(db);
 app.get('/api/plan-control',(req,res)=>res.json({version:VERSION,plans:planControl()}));
 app.post('/api/admin-plan-toggle',(req,res)=>{
   if(String(req.body.pin||'')!=='7075') return res.json({status:false,message:'Wrong Admin PIN'});
@@ -819,7 +820,7 @@ app.post('/api/admin-plan-toggle',(req,res)=>{
   if(pc[k].enabled){ pc[k].failures=0; pc[k].reason='Turned ON by Admin'; } else pc[k].reason='Turned OFF by Admin';
   writeDB(db); res.json({status:true,message:pc[k].name+' now '+(pc[k].enabled?'ON':'OFF'),plans:pc});
 });
-app.get('/admin-control',(req,res)=>{ res.setHeader('Content-Type','text/html'); res.setHeader('Cache-Control','no-store, no-cache, must-revalidate'); res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Admin Control</title><style>body{font-family:Arial;background:#0a1a3a;color:#fff;padding:16px}.card{background:#fff;color:#111;border-radius:14px;padding:16px;margin:12px 0}button{padding:12px 16px;border:0;border-radius:999px;color:#fff;font-weight:800;margin:4px}.on{background:#00c853}.off{background:#d32f2f}.test{background:#1565c0}input{width:100%;padding:13px;border-radius:10px;border:1px solid #ddd;font-size:16px;box-sizing:border-box}</style></head><body><h2>DATATECH Admin Control v351</h2><p>1. Data Plan List first. 2. Turn plan ON/OFF below.</p><h3>Data Plan List - All 72 Plans</h3><label>Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter Admin PIN"><button class="on" onclick="loadPrices()">Show Selling Price & Profit</button><input id="q" placeholder="Search plan e.g. 1GB" oninput="renderPrices()"><div id="prices"></div><div id="list">Loading...</div><p id="msg"></p><script>
+app.get('/admin-control',(req,res)=>{ res.setHeader('Content-Type','text/html'); res.setHeader('Cache-Control','no-store, no-cache, must-revalidate'); res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Admin Control</title><style>body{font-family:Arial;background:#0a1a3a;color:#fff;padding:16px}.card{background:#fff;color:#111;border-radius:14px;padding:16px;margin:12px 0}button{padding:12px 16px;border:0;border-radius:999px;color:#fff;font-weight:800;margin:4px}.on{background:#00c853}.off{background:#d32f2f}.test{background:#1565c0}input{width:100%;padding:13px;border-radius:10px;border:1px solid #ddd;font-size:16px;box-sizing:border-box}</style></head><body><h2>DATATECH Admin Control v353</h2><p>1. Data Plan List first. 2. Turn plan ON/OFF below.</p><h3>Data Plan List - All 72 Plans</h3><label>Admin PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="Enter Admin PIN"><button class="on" onclick="loadPrices()">Show Selling Price & Profit</button><input id="q" placeholder="Search plan e.g. 1GB" oninput="renderPrices()"><div id="prices"></div><div id="list">Loading...</div><p id="msg"></p><script>
 let plans={};
 async function load(){const r=await fetch('/api/plan-control');const j=await r.json();plans=j.plans;document.getElementById('list').innerHTML=Object.entries(plans).map(([code,p])=>'<div class="card"><h3>'+p.name+' (Code '+code+')</h3><p>Status: <b>'+(p.enabled?'ON':'OFF')+'</b> | Sell: N'+p.sell+' | Failures: '+p.failures+'</p><p>'+(p.reason||'')+'</p><p>Last test: '+(p.lastTest||'None')+'</p><button class="on" onclick="toggle('+code+',true)">Turn ON</button><button class="off" onclick="toggle('+code+',false)">Turn OFF</button><button class="test" onclick="testPlan('+code+')">Test to My Number</button></div>').join('');}
 async function toggle(code,enabled){const pin=document.getElementById('pin').value.trim();const r=await fetch('/api/admin-plan-toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,enabled,pin})});const j=await r.json();document.getElementById('msg').textContent=j.message;load();}
@@ -829,7 +830,7 @@ function renderPrices(){const q=(document.getElementById('q').value||'').toLower
 load();
 </script></body></html>`);});
 
-// v351 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
+// v353 BYPASS: /buy-test - plain HTML buy that bypasses React insufficient check. Uses server balance 937 directly.
 app.get('/buy-test', (req,res)=>{
   res.setHeader('Content-Type','text/html'); res.setHeader('Cache-Control','no-store, no-cache, must-revalidate');
   res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DATATECH Buy Test</title>
@@ -858,7 +859,7 @@ app.get('*', (req,res,next)=>{
 });
 const PORT = process.env.PORT||10000;
 
-// v351 support tickets server-side
+// v353 support tickets server-side
 app.post('/api/ticket',(req,res)=>{db.tickets=db.tickets||[];const t={id:Date.now(),phone:String(req.body.phone||''),message:String(req.body.message||''),reply:'',at:new Date().toISOString()};db.tickets.push(t);writeDB(db);try{const bt=process.env.TELEGRAM_BOT_TOKEN,cid=process.env.TELEGRAM_CHAT_ID;if(bt&&cid)fetch('https://api.telegram.org/bot'+bt+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:cid,text:'DATATECH new ticket: '+t.msg+' ('+t.phone+')'})}).catch(()=>{});}catch(e){}res.json({status:true,ticket:t});});
 app.get('/api/tickets',(req,res)=>{const rec=((db.records||{})['datatech_support_v73']||[]).map((r,i)=>({id:r.id||i,message:(r.value&&r.value.title)||'',at:(r.value&&r.value.time)||'',status:(r.value&&r.value.status)||'Open',phone:'',reply:(r.value&&r.value.reply)||''}));res.json({status:true,tickets:rec.concat(db.tickets||[]).slice(-50)});});
 app.post('/api/ticket-reply',(req,res)=>{if(String(req.body.pin||'')!=='7075')return res.json({status:false,message:'Wrong PIN'});db.tickets=db.tickets||[];let t=db.tickets.find(x=>String(x.id)===String(req.body.id));const rec=((db.records||{})['datatech_support_v73']||[]).find(r=>String(r.id)===String(req.body.id));if(rec){rec.value.reply=String(req.body.reply||'');rec.value.status='Answered';t=rec;}if(t&&!rec){t.reply=String(req.body.reply||'');}writeDB(db);res.json({status:!!t});});
@@ -866,7 +867,7 @@ app.get('/tickets-admin',(req,res)=>{res.setHeader('Content-Type','text/html');r
 function rep(id){var pin=document.getElementById('adminpin').value.trim();var reply=document.getElementById('r'+id).value.trim();var msg=document.getElementById('msg');if(!pin){msg.textContent='Enter Admin PIN for top first';document.getElementById('adminpin').focus();return;}if(!reply){msg.textContent='Type reply first';return;}msg.textContent='Sending reply...';fetch('/api/ticket-reply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pin:pin,reply:reply})}).then(r=>r.json()).then(j=>{if(j.status){msg.textContent='Reply sent. Customer go see am for Support Centre.';setTimeout(()=>location.reload(),1200);}else{msg.textContent=j.message||'Reply no send. Check Admin PIN.';}}).catch(e=>{msg.textContent='Reply no send: '+e.message;});}
 </script></body>`);});
 
-// v351 live plan source for frontend, includes AWOOF
+// v353 live plan source for frontend, includes AWOOF
 app.get('/api/clubkonnect/dataplans',(req,res)=>{
  const arr=Object.entries(CHEAP_ALL).filter(([id,v])=>v.category!=='AWOOF').map(([id,v])=>({code:id,id:id,plan_id:id,name:v.name,network:v.network,category:v.category,dataType:v.category,sell:SELL_PRICES[id]??v.sell,price:SELL_PRICES[id]??v.sell,amount:SELL_PRICES[id]??v.sell}));
  res.json({status:true,version:VERSION,count:arr.length,plans:arr,data:arr});
